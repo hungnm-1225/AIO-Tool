@@ -2,7 +2,9 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { toast } from "react-toastify";
 import { useI18n } from "../utils/i18n";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { htmlToMarkdown } from "../utils/htmlToMarkdown";
+import { useDropzone } from "../utils/filePasteHelper";
 import {
   Upload,
   Download,
@@ -27,7 +29,12 @@ import {
   ChevronDown,
   BookOpen,
   Table,
+  FileText,
+  RotateCcw,
+  Loader2,
 } from "lucide-react";
+
+const MD_STORAGE_KEY = "vibe_code_aio_markdown_state";
 
 const DEFAULT_MARKDOWN = `# Chào mừng đến với Markdown Editor 📝
 
@@ -37,9 +44,9 @@ const DEFAULT_MARKDOWN = `# Chào mừng đến với Markdown Editor 📝
 
 - **Chỉnh sửa hai chiều** — Viết Markdown hoặc chỉnh sửa văn bản trực quan
 - **Cuộn đồng bộ** — Cả hai bên cuộn cùng nhau
-- **Tải file** — Import file \`.md\` hoặc \`.docx\` từ máy tính
-- **Xuất file** — Tải về file \`.md\` hoặc Word \`.doc\`
-- **Thanh công cụ** — Định dạng nhanh: Bold, Italic, Heading, List…
+- **Tải file** — Import hoặc kéo thả file \`.md\` / \`.docx\` từ máy tính
+- **Xuất file** — Tải về file \`.md\`, Word \`.doc\` hoặc \`.pdf\`
+- **Thanh công cụ** — Định dạng nhanh cho cả hai khung: Bold, Italic, Heading, List, Table…
 
 ## Ví Dụ Định Dạng
 
@@ -90,6 +97,24 @@ console.log(greet("Việt Nam"));
 Chúc bạn soạn thảo vui vẻ! 🎉
 `;
 
+// Sanitize HTML để chống XSS khi render Markdown / DOCX vào DOM
+function sanitizeHtml(dirtyHtml: string): string {
+  return DOMPurify.sanitize(dirtyHtml, {
+    USE_PROFILES: { html: true },
+    ADD_TAGS: ["input"],
+    ADD_ATTR: ["type", "checked", "disabled", "target", "rel"],
+  });
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 // Hàm đếm ký tự / từ / dòng
 function getCounts(text: string) {
   const chars = text.length;
@@ -98,33 +123,80 @@ function getCounts(text: string) {
   return { chars, words, lines };
 }
 
+function loadSavedMarkdown(): { markdown: string; fileName: string } {
+  try {
+    const raw = localStorage.getItem(MD_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.markdown === "string") {
+        return {
+          markdown: parsed.markdown,
+          fileName: typeof parsed.fileName === "string" && parsed.fileName ? parsed.fileName : "document.md",
+        };
+      }
+    }
+  } catch {
+    // ignore corrupted storage
+  }
+  return { markdown: DEFAULT_MARKDOWN, fileName: "document.md" };
+}
+
 export default function MarkdownEditor() {
   const { t, lang } = useI18n();
-  const [markdown, setMarkdown] = useState(DEFAULT_MARKDOWN);
+  const initialData = useRef(loadSavedMarkdown()).current;
+
+  const [markdown, setMarkdown] = useState(initialData.markdown);
   const [previewText, setPreviewText] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
-  const [fileName, setFileName] = useState("document.md");
+  const [fileName, setFileName] = useState(initialData.fileName);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const mdEditorRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const skipPreviewUpdateRef = useRef(false);
+  const activeDriverRef = useRef<"editor" | "preview" | null>(null);
   const hoveredPanelRef = useRef<"editor" | "preview" | null>(null);
+  const scrollLockTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number>(0);
+  const saveTimerRef = useRef<number | null>(null);
   const mdFileInputRef = useRef<HTMLInputElement>(null);
   const docxFileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
-  // ─── Markdown → HTML: cập nhật preview khi markdown thay đổi ───
+  // ─── Auto-save nội dung vào localStorage (debounced 400ms, quota-safe) ───
+  useEffect(() => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      try {
+        localStorage.setItem(MD_STORAGE_KEY, JSON.stringify({ markdown, fileName }));
+      } catch (e) {
+        console.warn("Could not save markdown state:", e);
+      }
+    }, 400);
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
+  }, [markdown, fileName]);
+
+  // ─── Cleanup rAF & timers on unmount ───
+  useEffect(() => {
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      if (scrollLockTimerRef.current) window.clearTimeout(scrollLockTimerRef.current);
+    };
+  }, []);
+
+  // ─── Markdown → HTML (sanitized): cập nhật preview khi markdown thay đổi ───
   useEffect(() => {
     if (skipPreviewUpdateRef.current) {
       skipPreviewUpdateRef.current = false;
       return;
     }
     if (previewRef.current) {
-      const html = marked.parse(markdown) as string;
-      previewRef.current.innerHTML = html;
+      const rawHtml = marked.parse(markdown) as string;
+      previewRef.current.innerHTML = sanitizeHtml(rawHtml);
       setPreviewText(previewRef.current.innerText || "");
     }
   }, [markdown]);
@@ -150,37 +222,39 @@ export default function MarkdownEditor() {
     return () => document.removeEventListener("mousedown", handler);
   }, [showExportMenu]);
 
-  // ─── Cuộn đồng bộ (hover-lock: chỉ panel đang hover mới drive, triệt tiêu feedback loop) ───
-  const handleEditorScroll = useCallback(() => {
-    if (hoveredPanelRef.current !== "editor") return;
+  // ─── Cuộn đồng bộ (hỗ trợ cả chuột, touch & bàn phím, triệt tiêu feedback loop) ───
+  const syncScrollFrom = useCallback((source: "editor" | "preview") => {
+    if (hoveredPanelRef.current && hoveredPanelRef.current !== source) return;
+    if (activeDriverRef.current && activeDriverRef.current !== source) return;
+
+    activeDriverRef.current = source;
+    if (scrollLockTimerRef.current) window.clearTimeout(scrollLockTimerRef.current);
+    scrollLockTimerRef.current = window.setTimeout(() => {
+      activeDriverRef.current = null;
+    }, 120);
+
     cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
       const editor = mdEditorRef.current;
       const preview = previewContainerRef.current;
       if (!editor || !preview) return;
-      const max = editor.scrollHeight - editor.clientHeight;
-      const pct = max > 0 ? editor.scrollTop / max : 0;
-      preview.scrollTop = pct * (preview.scrollHeight - preview.clientHeight);
+      if (source === "editor") {
+        const max = editor.scrollHeight - editor.clientHeight;
+        const pct = max > 0 ? editor.scrollTop / max : 0;
+        preview.scrollTop = pct * Math.max(0, preview.scrollHeight - preview.clientHeight);
+      } else {
+        const max = preview.scrollHeight - preview.clientHeight;
+        const pct = max > 0 ? preview.scrollTop / max : 0;
+        editor.scrollTop = pct * Math.max(0, editor.scrollHeight - editor.clientHeight);
+      }
     });
   }, []);
 
-  const handlePreviewScroll = useCallback(() => {
-    if (hoveredPanelRef.current !== "preview") return;
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => {
-      const editor = mdEditorRef.current;
-      const preview = previewContainerRef.current;
-      if (!editor || !preview) return;
-      const max = preview.scrollHeight - preview.clientHeight;
-      const pct = max > 0 ? preview.scrollTop / max : 0;
-      editor.scrollTop = pct * (editor.scrollHeight - editor.clientHeight);
-    });
-  }, []);
+  const handleEditorScroll = useCallback(() => syncScrollFrom("editor"), [syncScrollFrom]);
+  const handlePreviewScroll = useCallback(() => syncScrollFrom("preview"), [syncScrollFrom]);
 
-  // ─── Upload .md ───
-  const handleUploadMd = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // ─── Đọc file Markdown (dùng chung cho Upload & Drag-Drop) ───
+  const processMdFile = useCallback((file: File) => {
     setFileName(file.name);
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -189,32 +263,66 @@ export default function MarkdownEditor() {
       toast.success(lang === "vi" ? `Đã tải "${file.name}" thành công!` : `Loaded "${file.name}" successfully!`);
     };
     reader.readAsText(file);
+  }, [lang]);
+
+  const handleUploadMd = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processMdFile(file);
     e.target.value = "";
   };
 
-  // ─── Upload .docx → mammoth → HTML → Markdown ───
-  const handleUploadDocx = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // ─── Đọc file .docx → mammoth → sanitize HTML → Markdown ───
+  const processDocxFile = useCallback(async (file: File) => {
+    if (file.name.toLowerCase().endsWith(".doc")) {
+      toast.warning(
+        lang === "vi"
+          ? "Định dạng .doc cũ (Word 97-2003) không được hỗ trợ trực tiếp. Vui lòng lưu file sang .docx rồi tải lại."
+          : "Legacy binary .doc format is not supported. Please save the file as .docx and try again."
+      );
+      return;
+    }
     try {
       const arrayBuffer = await file.arrayBuffer();
       const mammothModule = await import("mammoth");
       const mammoth = mammothModule.default || mammothModule;
       const result = await (mammoth as any).convertToHtml({ arrayBuffer });
-      const html: string = result.value;
+      const cleanHtml = sanitizeHtml(result.value || "");
+      const md = htmlToMarkdown(cleanHtml);
+      skipPreviewUpdateRef.current = true;
       if (previewRef.current) {
-        previewRef.current.innerHTML = html;
+        previewRef.current.innerHTML = cleanHtml;
         setPreviewText(previewRef.current.innerText || "");
       }
-      const md = htmlToMarkdown(html);
       setMarkdown(md);
-      setFileName(file.name.replace(/\.docx?$/i, ".md"));
+      setFileName(file.name.replace(/\.docx$/i, ".md"));
       toast.success(lang === "vi" ? `Đã import "${file.name}" thành công!` : `Imported "${file.name}" successfully!`);
     } catch (err: any) {
       toast.error(lang === "vi" ? `Lỗi đọc file: ${err.message}` : `Error reading file: ${err.message}`);
     }
+  }, [lang]);
+
+  const handleUploadDocx = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) await processDocxFile(file);
     e.target.value = "";
   };
+
+  // ─── Drag & Drop cho từng khung ───
+  const { isDragging: isDraggingMd, dropzoneProps: mdDropProps } = useDropzone({
+    acceptedExtensions: [".md", ".markdown", ".mdx", ".txt"],
+    onFilesDropped: (files) => {
+      if (files[0]) processMdFile(files[0]);
+    },
+    lang,
+  });
+
+  const { isDragging: isDraggingDocx, dropzoneProps: docxDropProps } = useDropzone({
+    acceptedExtensions: [".docx"],
+    onFilesDropped: (files) => {
+      if (files[0]) void processDocxFile(files[0]);
+    },
+    lang,
+  });
 
   // ─── Download .md ───
   const handleDownloadMd = () => {
@@ -228,9 +336,9 @@ export default function MarkdownEditor() {
     toast.success(lang === "vi" ? `Đã tải xuống "${fileName}"!` : `Downloaded "${fileName}"!`);
   };
 
-  // ─── Download Word (.doc) từ rendered HTML ───
+  // ─── Download Word (.doc) từ rendered HTML (đã sanitize) ───
   const handleDownloadWord = () => {
-    const html = previewRef.current?.innerHTML || "";
+    const html = sanitizeHtml(previewRef.current?.innerHTML || "");
     if (!html.trim()) {
       toast.warning(lang === "vi" ? "Không có nội dung để xuất!" : "No content to export!");
       return;
@@ -280,6 +388,95 @@ export default function MarkdownEditor() {
     toast.success(lang === "vi" ? `Đã xuất Word "${docName}"!` : `Exported "${docName}"!`);
   };
 
+  // ─── Download PDF (.pdf) từ rendered HTML (dynamic import jsPDF) ───
+  const handleDownloadPdf = async () => {
+    const html = sanitizeHtml(previewRef.current?.innerHTML || "");
+    if (!html.trim()) {
+      toast.warning(lang === "vi" ? "Không có nội dung để xuất!" : "No content to export!");
+      return;
+    }
+    setIsExportingPdf(true);
+    const container = document.createElement("div");
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+
+      container.style.position = "fixed";
+      container.style.top = "0";
+      container.style.left = "0";
+      container.style.width = "545px";
+      container.style.backgroundColor = "#ffffff";
+      container.style.color = "#0f172a";
+      container.style.zIndex = "-99999";
+      container.style.opacity = "0.01";
+      container.style.pointerEvents = "none";
+      container.innerHTML = `
+        <style>
+          * { box-sizing: border-box; }
+          .md-pdf-body { font-family: Arial, "Segoe UI", Roboto, sans-serif; font-size: 12.5px; line-height: 1.65; color: #0f172a; word-break: break-word; }
+          .md-pdf-body h1 { font-size: 21px; font-weight: 700; margin: 14px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; }
+          .md-pdf-body h2 { font-size: 17px; font-weight: 700; margin: 12px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #f1f5f9; }
+          .md-pdf-body h3 { font-size: 14px; font-weight: 700; margin: 10px 0 5px; }
+          .md-pdf-body p { margin: 0 0 8px; }
+          .md-pdf-body code { font-family: Consolas, monospace; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; font-size: 11px; }
+          .md-pdf-body pre { background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 10px; border-radius: 4px; white-space: pre-wrap; margin: 8px 0; }
+          .md-pdf-body pre code { background: transparent; padding: 0; }
+          .md-pdf-body blockquote { border-left: 3px solid #6366f1; padding: 4px 0 4px 10px; margin: 8px 0; color: #475569; background: #f8fafc; }
+          .md-pdf-body table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 11.5px; }
+          .md-pdf-body th, .md-pdf-body td { border: 1px solid #cbd5e1; padding: 5px 8px; text-align: left; }
+          .md-pdf-body th { background: #f1f5f9; font-weight: 700; }
+          .md-pdf-body ul, .md-pdf-body ol { margin: 4px 0 8px; padding-left: 20px; }
+          .md-pdf-body li { margin: 2px 0; }
+          .md-pdf-body hr { border: none; border-top: 1px solid #cbd5e1; margin: 12px 0; }
+          .md-pdf-body a { color: #4f46e5; text-decoration: underline; }
+          .md-pdf-body img { max-width: 100%; height: auto; }
+        </style>
+        <div class="md-pdf-body">${html}</div>
+      `;
+      document.body.appendChild(container);
+
+      const imgs = container.querySelectorAll("img");
+      if (imgs.length > 0) {
+        await Promise.all(
+          Array.from(imgs).map(
+            (img) =>
+              new Promise<void>((res) => {
+                if (img.complete) res();
+                else {
+                  img.onload = () => res();
+                  img.onerror = () => res();
+                }
+              })
+          )
+        );
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        doc
+          .html(container, {
+            html2canvas: { scale: 1.5, useCORS: true, logging: false },
+            margin: [25, 25, 25, 25],
+            autoPaging: "text",
+            x: 0,
+            y: 0,
+            width: 545,
+            windowWidth: 545,
+            callback: () => resolve(),
+          })
+          .catch((err) => reject(err));
+      });
+
+      const pdfName = fileName.replace(/\.(md|markdown|mdx|txt)$/i, "") + ".pdf";
+      doc.save(pdfName);
+      toast.success(lang === "vi" ? `Đã xuất PDF "${pdfName}"!` : `Exported "${pdfName}"!`);
+    } catch (err: any) {
+      toast.error(lang === "vi" ? `Lỗi xuất PDF: ${err.message}` : `PDF export error: ${err.message}`);
+    } finally {
+      if (container.parentNode) container.parentNode.removeChild(container);
+      setIsExportingPdf(false);
+    }
+  };
+
   // ─── Copy Markdown source ───
   const handleCopyMd = async () => {
     if (!markdown) return;
@@ -293,11 +490,10 @@ export default function MarkdownEditor() {
 
   // ─── Copy Word content (HTML rich-text → clipboard) ───
   const handleCopyWord = async () => {
-    const html = previewRef.current?.innerHTML || "";
+    const html = sanitizeHtml(previewRef.current?.innerHTML || "");
     const text = previewRef.current?.innerText || "";
     if (!text) return;
     try {
-      // Paste vào Word/Docs giữ format, paste notepad là plain-text
       const item = new ClipboardItem({
         "text/html": new Blob([html], { type: "text/html" }),
         "text/plain": new Blob([text], { type: "text/plain" }),
@@ -316,72 +512,116 @@ export default function MarkdownEditor() {
     if (!e.ctrlKey && !e.metaKey) return;
     const target = e.target as HTMLElement;
     const anchor = target.closest("a");
-    if (anchor?.getAttribute("href")) {
+    const href = anchor?.getAttribute("href");
+    if (href && /^https?:\/\/|^mailto:/i.test(href)) {
       e.preventDefault();
-      window.open(anchor.getAttribute("href")!, "_blank", "noopener,noreferrer");
+      window.open(href, "_blank", "noopener,noreferrer");
     }
   };
 
-  // ─── Markdown toolbar: chèn cú pháp MD vào textarea tại vị trí con trỏ ───
-  const mdInsert = useCallback((before: string, after: string, placeholder?: string) => {
-    const ta = mdEditorRef.current;
-    if (!ta) return;
-    ta.focus();
-    const start = ta.selectionStart;
-    const end = ta.selectionEnd;
-    const text = ta.value;
-    const selected = text.slice(start, end);
-    const inner = selected || placeholder || "";
-    const newText = text.slice(0, start) + before + inner + after + text.slice(end);
-    setMarkdown(newText);
-    // Đặt lại cursor để bôi đen phần vừa chèn (hoặc placeholder)
-    requestAnimationFrame(() => {
+  // ─── Helper chèn text vào textarea mà giữ nguyên Undo stack (Ctrl+Z) ───
+  const applyTextareaEdit = useCallback(
+    (
+      ta: HTMLTextAreaElement,
+      replaceStart: number,
+      replaceEnd: number,
+      replacement: string,
+      selectStart: number,
+      selectEnd: number
+    ) => {
       ta.focus();
-      ta.selectionStart = start + before.length;
-      ta.selectionEnd = start + before.length + inner.length;
-    });
-  }, []);
+      ta.setSelectionRange(replaceStart, replaceEnd);
+      const beforeVal = ta.value;
+      const inserted = document.execCommand("insertText", false, replacement);
+      if (!inserted || ta.value === beforeVal) {
+        const nextVal = beforeVal.slice(0, replaceStart) + replacement + beforeVal.slice(replaceEnd);
+        setMarkdown(nextVal);
+      } else {
+        setMarkdown(ta.value);
+      }
+      requestAnimationFrame(() => {
+        ta.focus();
+        ta.setSelectionRange(selectStart, selectEnd);
+      });
+    },
+    []
+  );
 
-  const mdInsertLine = useCallback((prefix: string, placeholder?: string) => {
-    const ta = mdEditorRef.current;
-    if (!ta) return;
-    ta.focus();
-    const start = ta.selectionStart;
-    const end = ta.selectionEnd;
-    const text = ta.value;
-    const selected = text.slice(start, end);
-    // Tìm đầu dòng hiện tại
-    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-    const inner = selected || placeholder || "";
-    const needNewline = lineStart > 0 && text[lineStart - 1] !== "\n" ? "" : "";
-    const newText = text.slice(0, lineStart) + needNewline + prefix + inner + text.slice(end);
-    setMarkdown(newText);
-    requestAnimationFrame(() => {
-      ta.focus();
-      ta.selectionStart = lineStart + needNewline.length + prefix.length;
-      ta.selectionEnd = lineStart + needNewline.length + prefix.length + inner.length;
-    });
-  }, []);
+  // ─── Markdown toolbar: chèn cú pháp inline vào textarea tại vị trí con trỏ ───
+  const mdInsert = useCallback(
+    (before: string, after: string, placeholder?: string) => {
+      const ta = mdEditorRef.current;
+      if (!ta) return;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const selected = ta.value.slice(start, end);
+      const inner = selected || placeholder || "";
+      const replacement = before + inner + after;
+      applyTextareaEdit(
+        ta,
+        start,
+        end,
+        replacement,
+        start + before.length,
+        start + before.length + inner.length
+      );
+    },
+    [applyTextareaEdit]
+  );
+
+  // ─── Markdown toolbar: chèn cú pháp đầu dòng (bảo toàn chữ trước con trỏ & hỗ trợ nhiều dòng) ───
+  const mdInsertLine = useCallback(
+    (prefix: string, placeholder?: string) => {
+      const ta = mdEditorRef.current;
+      if (!ta) return;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const text = ta.value;
+
+      const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+      const nextNl = text.indexOf("\n", end);
+      const lineEnd = nextNl === -1 ? text.length : nextNl;
+      const block = text.slice(lineStart, lineEnd);
+
+      if (!block.trim()) {
+        const inner = placeholder || "";
+        const replacement = prefix + inner;
+        applyTextareaEdit(
+          ta,
+          lineStart,
+          lineEnd,
+          replacement,
+          lineStart + prefix.length,
+          lineStart + prefix.length + inner.length
+        );
+        return;
+      }
+
+      const lines = block.split("\n");
+      const isOrdered = prefix === "1. ";
+      const transformed = lines
+        .map((line, idx) => `${isOrdered ? `${idx + 1}. ` : prefix}${line}`)
+        .join("\n");
+
+      const firstPrefixLen = isOrdered ? 3 : prefix.length;
+      const selStart = start + firstPrefixLen;
+      const selEnd = end + (transformed.length - block.length);
+      applyTextareaEdit(ta, lineStart, lineEnd, transformed, selStart, selEnd);
+    },
+    [applyTextareaEdit]
+  );
 
   const mdInsertLink = useCallback(() => {
     const url = prompt(lang === "vi" ? "Nhập URL:" : "Enter URL:");
     if (!url) return;
     const ta = mdEditorRef.current;
     if (!ta) return;
-    ta.focus();
     const start = ta.selectionStart;
     const end = ta.selectionEnd;
-    const text = ta.value;
-    const label = text.slice(start, end) || (lang === "vi" ? "liên kết" : "link");
-    const insert = `[${label}](${url})`;
-    const newText = text.slice(0, start) + insert + text.slice(end);
-    setMarkdown(newText);
-    requestAnimationFrame(() => {
-      ta.focus();
-      ta.selectionStart = start + 1;
-      ta.selectionEnd = start + 1 + label.length;
-    });
-  }, [lang]);
+    const label = ta.value.slice(start, end) || (lang === "vi" ? "liên kết" : "link");
+    const replacement = `[${label}](${url})`;
+    applyTextareaEdit(ta, start, end, replacement, start + 1, start + 1 + label.length);
+  }, [lang, applyTextareaEdit]);
 
   const mdInsertTable = useCallback(() => {
     const table = "\n| Col 1 | Col 2 | Col 3 |\n| --- | --- | --- |\n| A | B | C |\n";
@@ -404,18 +644,13 @@ export default function MarkdownEditor() {
     if (url) execFormat("createLink", url);
   };
 
+  // Fix crash InvalidStateError khi bôi đen cắt ngang nhiều thẻ HTML
   const insertCode = () => {
-    const selection = window.getSelection();
-    if (!selection?.rangeCount) return;
     previewRef.current?.focus();
-    const range = selection.getRangeAt(0);
-    const selectedText = range.toString();
-    if (selectedText) {
-      const codeEl = document.createElement("code");
-      range.surroundContents(codeEl);
-    } else {
-      document.execCommand("insertHTML", false, "<code>code</code>");
-    }
+    const selection = window.getSelection();
+    const selectedText = selection?.toString() || "";
+    const safeText = escapeHtml(selectedText || "code");
+    document.execCommand("insertHTML", false, `<code>${safeText}</code>`);
     syncFromPreview();
   };
 
@@ -431,30 +666,44 @@ export default function MarkdownEditor() {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-[#0B0F1A]">
       {/* ─── Header (đồng bộ design với các trang khác) ─── */}
-      <div className="flex-shrink-0 p-6 border-b border-slate-200 dark:border-slate-800/80">
+      <div className="flex-shrink-0 bg-white dark:bg-[#111827] px-6 py-4 border-b border-slate-200 dark:border-slate-800/80">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5 mb-1">
-              <div className="h-9 w-9 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md shadow-sky-600/20">
-                <BookOpen className="h-5 w-5" />
-              </div>
+          <div className="flex items-center gap-3">
+            <div className="flex-shrink-0 h-10 w-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md shadow-sky-600/20">
+              <BookOpen className="h-5 w-5" />
+            </div>
+            <div>
               <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <span>{t("markdownEditor.title")}</span>
               </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {t("markdownEditor.subtitle")}
+              </p>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {t("markdownEditor.subtitle")}
-            </p>
           </div>
 
-          {/* Phải: Export dropdown + Clear */}
-          <div className="flex items-center gap-2 self-start md:self-center">
+          {/* Phải: Reset Sample + Export dropdown + Clear */}
+          <div className="flex items-center gap-2 self-start md:self-center flex-wrap">
+            <button
+              onClick={() => {
+                setMarkdown(DEFAULT_MARKDOWN);
+                setFileName("document.md");
+                toast.info(lang === "vi" ? "Đã tải lại văn bản mẫu!" : "Sample document loaded!");
+              }}
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
+              title={t("markdownEditor.resetSample")}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t("markdownEditor.resetSample")}</span>
+            </button>
+
             <div className="relative" ref={exportMenuRef}>
               <button
                 onClick={() => setShowExportMenu(!showExportMenu)}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-md shadow-indigo-600/20"
+                disabled={isExportingPdf}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-md shadow-indigo-600/20"
               >
-                <Download className="h-3.5 w-3.5" />
+                {isExportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                 <span>{t("markdownEditor.export")}</span>
                 <ChevronDown className={`h-3 w-3 transition-transform duration-200 ${showExportMenu ? "rotate-180" : ""}`} />
               </button>
@@ -474,9 +723,17 @@ export default function MarkdownEditor() {
                     <FileDown className="h-3.5 w-3.5 text-sky-500" />
                     {t("markdownEditor.exportWord")}
                   </button>
+                  <button
+                    onClick={() => { setShowExportMenu(false); void handleDownloadPdf(); }}
+                    className="w-full px-4 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors border-t border-slate-100 dark:border-slate-800/60"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-rose-500" />
+                    {t("markdownEditor.exportPdf")}
+                  </button>
                 </div>
               )}
             </div>
+
             <button
               onClick={() => { setMarkdown(""); toast.success(lang === "vi" ? "Đã xóa nội dung!" : "Content cleared!"); }}
               className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-900/50 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
@@ -493,19 +750,26 @@ export default function MarkdownEditor() {
 
         {/* ═══ Trái: Markdown Source Editor ═══ */}
         <div
-          className="flex-1 flex flex-col border-r border-slate-200 dark:border-slate-800/80 min-w-0"
+          {...mdDropProps}
+          className={`flex-1 flex flex-col border-r border-slate-200 dark:border-slate-800/80 min-w-0 relative transition-colors ${
+            isDraggingMd ? "ring-2 ring-inset ring-indigo-500 bg-indigo-50/30 dark:bg-indigo-950/20" : ""
+          }`}
           onPointerEnter={() => { hoveredPanelRef.current = "editor"; }}
           onPointerLeave={() => { if (hoveredPanelRef.current === "editor") hoveredPanelRef.current = null; }}
+          onTouchStart={() => { hoveredPanelRef.current = "editor"; }}
         >
           {/* Sub-header: label + Upload .md + Copy */}
           <div className="flex-shrink-0 px-4 py-2 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Edit3 className="h-3.5 w-3.5 text-indigo-500" />
+            <div className="flex items-center gap-2 min-w-0">
+              <Edit3 className="h-3.5 w-3.5 text-indigo-500 flex-shrink-0" />
               <span className="text-[11px] font-mono font-bold uppercase text-slate-500 dark:text-slate-400">
                 {t("markdownEditor.markdownSource")}
               </span>
+              <span className="text-[10px] font-mono text-slate-400 truncate hidden sm:inline">
+                ({fileName})
+              </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-shrink-0">
               <input ref={mdFileInputRef} type="file" accept=".md,.markdown,.mdx,.txt" onChange={handleUploadMd} className="hidden" />
               <button onClick={() => mdFileInputRef.current?.click()} className={subBtn}>
                 <Upload className="h-3 w-3" />
@@ -544,7 +808,7 @@ export default function MarkdownEditor() {
             onChange={(e) => setMarkdown(e.target.value)}
             onScroll={handleEditorScroll}
             className="flex-1 w-full p-4 bg-white dark:bg-[#0d1117] text-slate-800 dark:text-slate-200 font-mono text-sm leading-relaxed resize-none focus:outline-none"
-            placeholder={lang === "vi" ? "Nhập hoặc dán nội dung Markdown tại đây..." : "Type or paste Markdown here..."}
+            placeholder={lang === "vi" ? "Nhập, dán hoặc kéo thả file .md tại đây..." : "Type, paste or drop a .md file here..."}
             spellCheck={false}
           />
 
@@ -557,9 +821,13 @@ export default function MarkdownEditor() {
 
         {/* ═══ Phải: WYSIWYG / Word Editor ═══ */}
         <div
-          className="flex-1 flex flex-col min-w-0"
+          {...docxDropProps}
+          className={`flex-1 flex flex-col min-w-0 relative transition-colors ${
+            isDraggingDocx ? "ring-2 ring-inset ring-emerald-500 bg-emerald-50/30 dark:bg-emerald-950/20" : ""
+          }`}
           onPointerEnter={() => { hoveredPanelRef.current = "preview"; }}
           onPointerLeave={() => { if (hoveredPanelRef.current === "preview") hoveredPanelRef.current = null; }}
+          onTouchStart={() => { hoveredPanelRef.current = "preview"; }}
         >
           {/* Sub-header: label + Upload .docx + Copy */}
           <div className="flex-shrink-0 px-4 py-2 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2">
@@ -570,7 +838,7 @@ export default function MarkdownEditor() {
               </span>
             </div>
             <div className="flex items-center gap-1.5">
-              <input ref={docxFileInputRef} type="file" accept=".docx,.doc" onChange={handleUploadDocx} className="hidden" />
+              <input ref={docxFileInputRef} type="file" accept=".docx" onChange={handleUploadDocx} className="hidden" />
               <button onClick={() => docxFileInputRef.current?.click()} className={subBtn}>
                 <Upload className="h-3 w-3" />
                 <span>{t("markdownEditor.uploadDocx")}</span>

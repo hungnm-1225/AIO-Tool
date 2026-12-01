@@ -1,17 +1,37 @@
 /**
  * HTML → Markdown converter
- * Chuyển đổi HTML (từ contentEditable) sang cú pháp Markdown chuẩn.
+ * Chuyển đổi HTML (từ contentEditable hoặc mammoth) sang cú pháp Markdown chuẩn.
  * Hỗ trợ: headings, paragraphs, bold/italic/strikethrough, links, images,
- * code blocks, blockquotes, lists (lồng nhau), tables, hr.
+ * code spans/blocks (kể cả chứa backtick), blockquotes, lists (lồng nhau & task list), tables, hr.
  */
 
 export function htmlToMarkdown(html: string): string {
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
   const root = doc.body.firstElementChild;
   if (!root) return "";
-  return processChildren(root as HTMLElement, 0)
+  const cleaned = processChildren(root as HTMLElement, 0)
     .replace(/\n{3,}/g, "\n\n")
-    .trim() + "\n";
+    .trim();
+  return cleaned ? cleaned + "\n" : "";
+}
+
+function wrapInlineCode(content: string): string {
+  const matches = content.match(/`+/g);
+  const maxRun = matches ? Math.max(...matches.map((m) => m.length)) : 0;
+  const fence = "`".repeat(maxRun + 1);
+  const needsSpace =
+    content.startsWith("`") ||
+    content.endsWith("`") ||
+    (content.startsWith(" ") && content.endsWith(" ") && content.trim().length > 0);
+  return needsSpace ? `${fence} ${content} ${fence}` : `${fence}${content}${fence}`;
+}
+
+function wrapCodeBlock(content: string, lang: string): string {
+  const matches = content.match(/`{3,}/g);
+  const maxRun = matches ? Math.max(...matches.map((m) => m.length)) : 2;
+  const fence = "`".repeat(Math.max(3, maxRun + 1));
+  const trimmed = content.replace(/\n$/, "");
+  return `\n${fence}${lang}\n${trimmed}\n${fence}\n\n`;
 }
 
 function processChildren(el: HTMLElement, listDepth: number): string {
@@ -41,7 +61,10 @@ function processNode(node: Node, listDepth: number): string {
     case "h6": return `\n###### ${children().trim()}\n\n`;
 
     // Block elements
-    case "p": return `${children().trim()}\n\n`;
+    case "p": {
+      const c = children().trim();
+      return c ? `${c}\n\n` : "";
+    }
     case "div": {
       const c = children().trim();
       return c ? `${c}\n` : "";
@@ -50,9 +73,18 @@ function processNode(node: Node, listDepth: number): string {
     case "hr": return "\n---\n\n";
 
     // Inline formatting
-    case "strong": case "b": return `**${children()}**`;
-    case "em": case "i": return `*${children()}*`;
-    case "del": case "s": case "strike": return `~~${children()}~~`;
+    case "strong": case "b": {
+      const c = children();
+      return c ? `**${c}**` : "";
+    }
+    case "em": case "i": {
+      const c = children();
+      return c ? `*${c}*` : "";
+    }
+    case "del": case "s": case "strike": {
+      const c = children();
+      return c ? `~~${c}~~` : "";
+    }
     case "u": return `<u>${children()}</u>`;
     case "sub": return `<sub>${children()}</sub>`;
     case "sup": return `<sup>${children()}</sup>`;
@@ -75,21 +107,22 @@ function processNode(node: Node, listDepth: number): string {
       if (el.parentElement?.tagName.toLowerCase() === "pre") {
         return el.textContent || "";
       }
-      return `\`${children()}\``;
+      return wrapInlineCode(el.textContent || "");
     }
     case "pre": {
       const codeEl = el.querySelector("code");
-      const langMatch = codeEl?.className?.match(/language-(\w+)/);
+      const langMatch = codeEl?.className?.match(/language-([\w-]+)/);
       const lang = langMatch ? langMatch[1] : "";
       const content = codeEl ? (codeEl.textContent || "") : (el.textContent || "");
-      return `\n\`\`\`${lang}\n${content}\n\`\`\`\n\n`;
+      return wrapCodeBlock(content, lang);
     }
 
     // Blockquote
     case "blockquote": {
       const content = children().trim();
+      if (!content) return "";
       const lines = content.split("\n");
-      return "\n" + lines.map((l) => `> ${l}`).join("\n") + "\n\n";
+      return "\n" + lines.map((l) => (l.trim() ? `> ${l}` : ">")).join("\n") + "\n\n";
     }
 
     // Lists
@@ -102,6 +135,10 @@ function processNode(node: Node, listDepth: number): string {
     case "thead": case "tbody": case "tfoot": return children();
     case "tr": case "th": case "td": return children();
 
+    // Strip dangerous/non-content tags if present
+    case "script": case "style": case "noscript":
+      return "";
+
     // Pass-through containers
     case "span": case "section": case "article": case "main":
     case "header": case "footer": case "nav": case "aside":
@@ -113,7 +150,8 @@ function processNode(node: Node, listDepth: number): string {
     case "input": {
       const type = el.getAttribute("type");
       if (type === "checkbox") {
-        return (el as HTMLInputElement).checked ? "[x] " : "[ ] ";
+        const isChecked = el.hasAttribute("checked") || (el as HTMLInputElement).checked;
+        return isChecked ? "[x] " : "[ ] ";
       }
       return "";
     }
@@ -162,7 +200,10 @@ function processTable(table: HTMLElement): string {
     const cells = Array.from(row.querySelectorAll("th, td"));
     matrix.push(
       cells.map((cell) =>
-        processChildren(cell as HTMLElement, 0).trim().replace(/\|/g, "\\|")
+        processChildren(cell as HTMLElement, 0)
+          .trim()
+          .replace(/\r?\n+/g, "<br>")
+          .replace(/\|/g, "\\|")
       )
     );
   }

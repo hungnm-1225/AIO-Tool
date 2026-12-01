@@ -15,31 +15,55 @@ export function minifyJson(jsonStr: string): string {
 }
 
 /**
- * Format HTML with indentation
+ * Format HTML with indentation while preserving <pre>, <script>, and <style> blocks
  */
 export function beautifyHtml(html: string): string {
+  const voidTags = new Set([
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+  ]);
+
+  // Preserve raw blocks (<pre>, <script>, <style>, <!-- ... -->) so their internals aren't mangled
+  const preserved: string[] = [];
+  const placeholderPrefix = "__AIO_PRESERVE_BLOCK_";
+  const masked = html.replace(
+    /(<(pre|script|style)\b[^>]*>[\s\S]*?<\/\2>|<!--[\s\S]*?-->)/gi,
+    (match) => {
+      const idx = preserved.push(match) - 1;
+      return `${placeholderPrefix}${idx}__`;
+    }
+  );
+
   let result = "";
   let indent = 0;
   const tab = "  ";
-  // Clear extra whitespace around tags
-  const cleaned = html
+  const cleaned = masked
     .replace(/\s*<\s*/g, "<")
     .replace(/\s*>\s*/g, ">")
     .replace(/\s+/g, " ");
-  
-  const tokens = cleaned.split(/(<\/?[a-zA-Z0-9_\-]+[^>]*>)/).filter((x) => x.trim() !== "");
+
+  const tokens = cleaned
+    .split(/(<\/?[a-zA-Z0-9_\-]+[^>]*>|__AIO_PRESERVE_BLOCK_\d+__)/)
+    .filter((x) => x.trim() !== "");
 
   for (const token of tokens) {
-    if (token.startsWith("</")) {
+    const trimmed = token.trim();
+    if (trimmed.startsWith(placeholderPrefix)) {
+      const idx = Number(trimmed.slice(placeholderPrefix.length, -2));
+      const raw = preserved[idx] ?? trimmed;
+      result += tab.repeat(indent) + raw + "\n";
+    } else if (trimmed.startsWith("</")) {
       indent = Math.max(0, indent - 1);
-      result += tab.repeat(indent) + token + "\n";
-    } else if (token.startsWith("<") && !token.endsWith("/>") && !token.startsWith("<!") && !token.match(/^<(br|hr|img|input|meta|link)/i)) {
-      result += tab.repeat(indent) + token + "\n";
-      indent++;
-    } else if (token.startsWith("<")) {
-      result += tab.repeat(indent) + token + "\n";
+      result += tab.repeat(indent) + trimmed + "\n";
+    } else if (trimmed.startsWith("<")) {
+      const tagMatch = trimmed.match(/^<([a-zA-Z0-9_\-]+)/);
+      const tagName = tagMatch ? tagMatch[1].toLowerCase() : "";
+      const isSelfClosing =
+        trimmed.endsWith("/>") || trimmed.startsWith("<!") || voidTags.has(tagName);
+      result += tab.repeat(indent) + trimmed + "\n";
+      if (!isSelfClosing) indent++;
     } else {
-      result += tab.repeat(indent) + token.trim() + "\n";
+      result += tab.repeat(indent) + trimmed + "\n";
     }
   }
   return result.trim();
@@ -150,69 +174,174 @@ export function beautifyJs(js: string): string {
 }
 
 /**
- * Minify Javascript
+ * Minify Javascript (string- and template-literal-safe: preserves URLs like https:// inside strings)
  */
 export function minifyJs(js: string): string {
-  return js
-    .replace(/\/\/.*?\n/g, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\s+/g, " ")
-    .replace(/\s*([\{\}\(\)\[\]\+\-\*\/=\?:;,\!<>\|&])\s*/g, "$1")
-    .trim();
+  let out = "";
+  let i = 0;
+  const len = js.length;
+  let inString: string | null = null;
+  let pendingSpace = false;
+
+  const isIdentChar = (c: string) => /[a-zA-Z0-9_$]/.test(c);
+
+  while (i < len) {
+    const ch = js[i];
+    const next = js[i + 1];
+
+    // Inside string or template literal: copy verbatim, handling backslash escapes
+    if (inString) {
+      out += ch;
+      if (ch === "\\" && i + 1 < len) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === inString) {
+        inString = null;
+      }
+      i++;
+      continue;
+    }
+
+    // Start of string/template literal
+    if (ch === '"' || ch === "'" || ch === "`") {
+      if (pendingSpace && out.length > 0 && isIdentChar(out[out.length - 1])) {
+        out += " ";
+      }
+      pendingSpace = false;
+      inString = ch;
+      out += ch;
+      i++;
+      continue;
+    }
+
+    // Single-line comment // ...
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < len && js[i] !== "\n") i++;
+      pendingSpace = true;
+      continue;
+    }
+
+    // Block comment /* ... */
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < len && !(js[i] === "*" && js[i + 1] === "/")) i++;
+      i += 2;
+      pendingSpace = true;
+      continue;
+    }
+
+    // Whitespace
+    if (/\s/.test(ch)) {
+      pendingSpace = true;
+      i++;
+      continue;
+    }
+
+    // Emit a single space only when needed to separate adjacent identifier tokens or avoid merging + + / - -
+    if (pendingSpace && out.length > 0) {
+      const prev = out[out.length - 1];
+      if (
+        (isIdentChar(prev) && isIdentChar(ch)) ||
+        (prev === "+" && ch === "+") ||
+        (prev === "-" && ch === "-")
+      ) {
+        out += " ";
+      }
+    }
+    pendingSpace = false;
+    out += ch;
+    i++;
+  }
+
+  return out.trim();
 }
 
 /**
- * Parse CSV format to JS Array
+ * Parse RFC 4180 CSV format to JS Array (handles double quotes, escaped "", apostrophes like O'Brien, and multiline cells)
  */
 export function csvToJson(csv: string): any[] {
-  const lines = csv.split(/\r?\n/).filter((line) => line.trim() !== "");
-  if (lines.length === 0) return [];
+  const input = csv.replace(/^\uFEFF/, "");
+  if (!input.trim()) return [];
 
-  const parseLine = (line: string): string[] => {
-    const result: string[] = [];
-    let current = "";
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i];
-      if (char === '"' || char === "'") {
-        inQuotes = !inQuotes;
-      } else if (char === "," && !inQuotes) {
-        result.push(current.trim());
-        current = "";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    const next = input[i + 1];
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
       } else {
-        current += char;
+        cell += ch;
+      }
+    } else {
+      if (ch === '"' && cell.trim() === "") {
+        inQuotes = true;
+      } else if (ch === ",") {
+        row.push(cell.trim());
+        cell = "";
+      } else if (ch === "\r" || ch === "\n") {
+        if (ch === "\r" && next === "\n") i++;
+        row.push(cell.trim());
+        if (row.some((v) => v !== "")) rows.push(row);
+        row = [];
+        cell = "";
+      } else {
+        cell += ch;
       }
     }
-    result.push(current.trim());
-    return result;
-  };
+  }
 
-  const headers = parseLine(lines[0]);
+  row.push(cell.trim());
+  if (row.some((v) => v !== "")) rows.push(row);
+
+  if (rows.length === 0) return [];
+
+  const headers = rows[0].map((h, idx) => (h ? h : `col_${idx}`));
   const data: any[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cells = parseLine(lines[i]);
-    const row: any = {};
+  for (let r = 1; r < rows.length; r++) {
+    const obj: Record<string, string> = {};
     headers.forEach((header, idx) => {
-      const key = header ? header.replace(/^["']|["']$/g, "").trim() : `col_${idx}`;
-      let cellValue = cells[idx] !== undefined ? cells[idx].replace(/^["']|["']$/g, "").trim() : "";
-      row[key] = cellValue;
+      obj[header] = rows[r][idx] !== undefined ? rows[r][idx] : "";
     });
-    data.push(row);
+    data.push(obj);
   }
   return data;
 }
 
 /**
- * Convert JSON array to CSV string
+ * Convert JSON array to CSV string (preserves union of keys across all objects)
  */
 export function jsonToCsv(jsonArray: any[]): string {
   if (!Array.isArray(jsonArray) || jsonArray.length === 0) return "";
-  const headers = Object.keys(jsonArray[0]);
-  const rows = [headers.map(h => `"${h.replace(/"/g, '""')}"`).join(",")];
+  const headerSet = new Set<string>();
+  for (const obj of jsonArray) {
+    if (obj && typeof obj === "object") {
+      Object.keys(obj).forEach((k) => headerSet.add(k));
+    }
+  }
+  const headers = Array.from(headerSet);
+  const rows = [headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(",")];
 
   for (const obj of jsonArray) {
     const cells = headers.map((header) => {
-      const val = obj[header] === undefined || obj[header] === null ? "" : String(obj[header]);
+      const raw = obj?.[header];
+      const val =
+        raw === undefined || raw === null
+          ? ""
+          : typeof raw === "object"
+          ? JSON.stringify(raw)
+          : String(raw);
       return `"${val.replace(/"/g, '""')}"`;
     });
     rows.push(cells.join(","));

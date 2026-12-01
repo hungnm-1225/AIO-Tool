@@ -1,22 +1,24 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, Suspense, lazy } from "react";
 import { AppState, ActiveModule } from "./types";
 import Sidebar from "./components/Sidebar";
-import TextAndCompareSuite from "./components/TextAndCompareSuite";
-import DataConverterHtml from "./components/DataConverterHtml";
-import ExcelSuite from "./components/ExcelSuite";
-import DocScannerPdf from "./components/DocScannerPdf";
-import PdfMerge from "./components/PdfMerge";
-import PdfSplit from "./components/PdfSplit";
-import PdfEdit from "./components/PdfEdit";
-import FileManagerSuite from "./components/FileManagerSuite";
-import FileConverter from "./components/FileConverter";
-import MarkdownEditor from "./components/MarkdownEditor";
+import ErrorBoundary from "./components/ErrorBoundary";
 import { I18nProvider, useI18n } from "./utils/i18n";
-import { parseRoute } from "./utils/navigation";
-import { Menu, Sun, Moon, Sliders } from "lucide-react";
+import { parseRoute, MAIN_MENU_ITEMS } from "./utils/navigation";
+import { Menu, Sun, Moon, Sliders, Loader2 } from "lucide-react";
 import { ToastContainer } from "react-toastify";
 import { ScrollToTop } from "./components/ScrollToTop";
 import "react-toastify/dist/ReactToastify.css";
+
+// Code-split heavy suites on demand so initial page load stays fast and light
+const TextAndCompareSuite = lazy(() => import("./components/TextAndCompareSuite"));
+const DataConverterHtml = lazy(() => import("./components/DataConverterHtml"));
+const ExcelSuite = lazy(() => import("./components/ExcelSuite"));
+const DocScannerPdf = lazy(() => import("./components/DocScannerPdf"));
+const PdfMerge = lazy(() => import("./components/PdfMerge"));
+const PdfSplit = lazy(() => import("./components/PdfSplit"));
+const PdfEdit = lazy(() => import("./components/PdfEdit"));
+const FileManagerSuite = lazy(() => import("./components/FileManagerSuite"));
+const MarkdownEditor = lazy(() => import("./components/MarkdownEditor"));
 
 const STORAGE_KEY = "vibe_code_aio_state";
 
@@ -90,6 +92,33 @@ const DEFAULT_STATE: AppState = {
   },
 };
 
+function mergeStoredState(parsed: Partial<AppState>, activeModule: ActiveModule): AppState {
+  return {
+    ...DEFAULT_STATE,
+    ...parsed,
+    activeModule,
+    textUtils: { ...DEFAULT_STATE.textUtils, ...(parsed.textUtils || {}) },
+    compareMerge: { ...DEFAULT_STATE.compareMerge, ...(parsed.compareMerge || {}) },
+    dataConverter: { ...DEFAULT_STATE.dataConverter, ...(parsed.dataConverter || {}) },
+    excelSplitter: { ...DEFAULT_STATE.excelSplitter, ...(parsed.excelSplitter || {}) },
+    excelMerger: { ...DEFAULT_STATE.excelMerger, ...(parsed.excelMerger || {}) },
+    fileRenamer: { ...DEFAULT_STATE.fileRenamer, ...(parsed.fileRenamer || {}) },
+    dirAggregator: { ...DEFAULT_STATE.dirAggregator, ...(parsed.dirAggregator || {}) },
+    fileMetadata: parsed.fileMetadata ? { ...parsed.fileMetadata } : DEFAULT_STATE.fileMetadata,
+  };
+}
+
+function ModuleLoadingFallback({ lang }: { lang: "vi" | "en" }) {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center gap-3 text-slate-400 dark:text-slate-500">
+      <Loader2 className="h-7 w-7 animate-spin text-indigo-500" />
+      <span className="text-xs font-medium">
+        {lang === "vi" ? "Đang tải công cụ..." : "Loading module..."}
+      </span>
+    </div>
+  );
+}
+
 function MainApp() {
   const { lang, setLang } = useI18n();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -105,11 +134,7 @@ function MainApp() {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        return {
-          ...DEFAULT_STATE,
-          ...parsed,
-          activeModule: initialRoute.activeModule,
-        };
+        return mergeStoredState(parsed, initialRoute.activeModule);
       }
     } catch (e) {
       console.warn("Could not parse stored app state", e);
@@ -119,6 +144,14 @@ function MainApp() {
       activeModule: initialRoute.activeModule,
     };
   });
+
+  // Update browser tab title dynamically when route or language changes
+  useEffect(() => {
+    const mainItem = MAIN_MENU_ITEMS.find((m) => m.mainSlug === currentMainSlug);
+    const subItem = mainItem?.submenus.find((s) => s.subSlug === currentSubSlug);
+    const label = subItem ? (lang === "vi" ? subItem.labelVi : subItem.labelEn) : "";
+    document.title = label ? `${label} — AIO Tool` : "AIO Tool — Developer & Office Suite";
+  }, [currentMainSlug, currentSubSlug, lang]);
 
   // Execute initial redirect if needed (e.g. empty hash or /main-slug without sub-slug)
   useEffect(() => {
@@ -147,10 +180,30 @@ function MainApp() {
     return () => window.removeEventListener("popstate", handleLocationChange);
   }, []);
 
-  // Persist state changes to Local Storage
+  // Debounced & quota-safe persistence to Local Storage (avoids typing lag & QuotaExceededError crashes)
+  const saveTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn("Could not persist app state (storage quota exceeded?):", e);
+      }
+    }, 400);
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
   }, [state]);
+
+  const handleResetAppState = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setState((prev) => ({ ...DEFAULT_STATE, activeModule: prev.activeModule, theme: prev.theme }));
+  };
 
   // Apply dark mode class to root HTML element
   useEffect(() => {
@@ -248,60 +301,65 @@ function MainApp() {
 
       {/* Main Workspace Frame */}
       <main className="flex-1 flex flex-col h-full overflow-hidden">
-        {state.activeModule === ActiveModule.TEXT_SUITE && (
-          <TextAndCompareSuite
-            textState={state.textUtils}
-            onTextChange={(subState) => handleModuleStateChange("textUtils", subState)}
-            compareState={state.compareMerge}
-            onCompareChange={(subState) => handleModuleStateChange("compareMerge", subState)}
-            subSlug={currentSubSlug}
-          />
-        )}
-        {state.activeModule === ActiveModule.DATA_CONVERTER && (
-          currentSubSlug === "markdown-editor" ? (
-            <MarkdownEditor />
-          ) : (
-            <DataConverterHtml
-              state={state.dataConverter}
-              onChange={(subState) => handleModuleStateChange("dataConverter", subState)}
-              subSlug={currentSubSlug}
-            />
-          )
-        )}
-        {state.activeModule === ActiveModule.EXCEL_SUITE && (
-          <ExcelSuite
-            splitterState={state.excelSplitter}
-            onSplitterChange={(subState) => handleModuleStateChange("excelSplitter", subState)}
-            mergerState={state.excelMerger}
-            onMergerChange={(subState) => handleModuleStateChange("excelMerger", subState)}
-            dirAggregatorState={state.dirAggregator}
-            onDirAggregatorChange={(subState) => handleModuleStateChange("dirAggregator", subState)}
-            subSlug={currentSubSlug}
-          />
-        )}
-        {state.activeModule === ActiveModule.DOCUMENT_SCANNER && (
-          currentSubSlug === "merge-pdf" ? (
-            <PdfMerge />
-          ) : currentSubSlug === "split-pdf" ? (
-            <PdfSplit />
-          ) : currentSubSlug === "edit-pdf" ? (
-            <PdfEdit />
-          ) : (
-            <DocScannerPdf subSlug={currentSubSlug} />
-          )
-        )}
-        {state.activeModule === ActiveModule.FILE_MANAGER && (
-          <FileManagerSuite
-            renamerState={state.fileRenamer}
-            onRenamerChange={(subState) => handleModuleStateChange("fileRenamer", subState)}
-            metadataState={state.fileMetadata}
-            onMetadataChange={(subState) => handleModuleStateChange("fileMetadata", subState)}
-            subSlug={currentSubSlug}
-          />
-        )}
-        {state.activeModule === ActiveModule.FILE_CONVERTER && (
-          <FileConverter subSlug={currentSubSlug} />
-        )}
+        <ErrorBoundary
+          resetKey={`${currentMainSlug}/${currentSubSlug}`}
+          lang={lang}
+          onResetStorage={handleResetAppState}
+        >
+          <Suspense fallback={<ModuleLoadingFallback lang={lang} />}>
+            {state.activeModule === ActiveModule.TEXT_SUITE && (
+              <TextAndCompareSuite
+                textState={state.textUtils}
+                onTextChange={(subState) => handleModuleStateChange("textUtils", subState)}
+                compareState={state.compareMerge}
+                onCompareChange={(subState) => handleModuleStateChange("compareMerge", subState)}
+                subSlug={currentSubSlug}
+              />
+            )}
+            {state.activeModule === ActiveModule.DATA_CONVERTER && (
+              currentSubSlug === "markdown-editor" ? (
+                <MarkdownEditor />
+              ) : (
+                <DataConverterHtml
+                  state={state.dataConverter}
+                  onChange={(subState) => handleModuleStateChange("dataConverter", subState)}
+                  subSlug={currentSubSlug}
+                />
+              )
+            )}
+            {state.activeModule === ActiveModule.EXCEL_SUITE && (
+              <ExcelSuite
+                splitterState={state.excelSplitter}
+                onSplitterChange={(subState) => handleModuleStateChange("excelSplitter", subState)}
+                mergerState={state.excelMerger}
+                onMergerChange={(subState) => handleModuleStateChange("excelMerger", subState)}
+                dirAggregatorState={state.dirAggregator}
+                onDirAggregatorChange={(subState) => handleModuleStateChange("dirAggregator", subState)}
+                subSlug={currentSubSlug}
+              />
+            )}
+            {state.activeModule === ActiveModule.DOCUMENT_SCANNER && (
+              currentSubSlug === "merge-pdf" ? (
+                <PdfMerge />
+              ) : currentSubSlug === "split-pdf" ? (
+                <PdfSplit />
+              ) : currentSubSlug === "edit-pdf" ? (
+                <PdfEdit />
+              ) : (
+                <DocScannerPdf subSlug={currentSubSlug} />
+              )
+            )}
+            {state.activeModule === ActiveModule.FILE_MANAGER && (
+              <FileManagerSuite
+                renamerState={state.fileRenamer}
+                onRenamerChange={(subState) => handleModuleStateChange("fileRenamer", subState)}
+                metadataState={state.fileMetadata}
+                onMetadataChange={(subState) => handleModuleStateChange("fileMetadata", subState)}
+                subSlug={currentSubSlug}
+              />
+            )}
+          </Suspense>
+        </ErrorBoundary>
       </main>
       
       <ScrollToTop />

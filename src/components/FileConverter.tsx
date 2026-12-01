@@ -2,9 +2,10 @@ import React, { useState, useMemo, useEffect } from "react";
 import { XLSX } from "../utils/xlsxHelper";
 import JSZip from "jszip";
 import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
-import * as pdfjsLib from "pdfjs-dist";
+import { pdfjsLib } from "../utils/pdfWorker";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
+import { htmlToMarkdown } from "../utils/htmlToMarkdown";
 import { toast } from "react-toastify";
 import { useI18n } from "../utils/i18n";
 import { addUnicodeFont } from "../utils/unicodeFont";
@@ -27,9 +28,6 @@ import {
   File as FileIcon
 } from "lucide-react";
 
-// Set pdfjs worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version || "4.2.67"}/pdf.worker.min.mjs`;
-
 type CategoryType = "all" | "document" | "image" | "audio_video" | "data";
 
 interface ConvertedFileItem {
@@ -47,33 +45,34 @@ interface ConvertedFileItem {
 }
 
 const SUPPORTED_CONVERSIONS: Record<string, string[]> = {
-  // Document
-  pdf: ["docx", "txt", "md"],
+  // Document (Word HTML exports use .doc so MS Word/LibreOffice opens cleanly without format warnings)
+  pdf: ["doc", "txt", "md"],
   docx: ["pdf", "txt", "md"],
-  txt: ["pdf", "docx", "md"],
-  md: ["pdf", "docx", "txt"],
-  epub: ["pdf", "txt", "md"],
+  txt: ["pdf", "doc", "md"],
+  md: ["pdf", "doc", "txt"],
 
-  // Image
+  // Image (HTML5 Canvas native conversion)
   png: ["jpg", "jpeg", "webp", "bmp"],
   jpg: ["png", "webp", "bmp"],
   jpeg: ["png", "webp", "bmp"],
   webp: ["png", "jpg", "jpeg"],
   bmp: ["png", "jpg", "jpeg"],
-  heic: ["png", "jpg", "jpeg"],
+  gif: ["png", "jpg", "webp"],
 
-  // Audio / Video
-  mp3: ["wav", "aac"],
-  wav: ["mp3", "aac"],
-  aac: ["mp3", "wav"],
-  mp4: ["mp3", "webm", "wav"],
-  webm: ["mp3", "wav", "mp4"],
+  // Audio / Video (Real PCM WAV extraction/conversion via Web Audio API)
+  mp3: ["wav"],
+  aac: ["wav"],
+  ogg: ["wav"],
+  m4a: ["wav"],
+  flac: ["wav"],
+  mp4: ["wav"],
+  webm: ["wav"],
 
   // Data / Spreadsheet
   xlsx: ["csv", "json"],
   xls: ["csv", "json"],
   csv: ["xlsx", "json"],
-  json: ["csv", "xml"],
+  json: ["csv", "xlsx", "xml"],
   xml: ["json"],
 };
 
@@ -94,37 +93,12 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
   };
 
   const [activeCategory, setActiveCategory] = useState<CategoryType>(() => getCategoryFromSlug(subSlug));
+  // Restore only real in-memory File references across tab switches (never fabricate 0-byte stubs after full page reload)
   const [fileList, setFileList] = useState<ConvertedFileItem[]>(() => {
     if (typeof window !== "undefined") {
-      const cached = (window as any).__session_file_cache?.['file_converter_items'];
-      if (cached && cached.length > 0) {
+      const cached = (window as any).__session_file_cache?.["file_converter_items"];
+      if (Array.isArray(cached) && cached.length > 0) {
         return cached;
-      }
-      
-      const stored = sessionStorage.getItem("file_converter_serialized");
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          return parsed.map((item: any) => {
-            const blob = new Blob([""], { type: "application/octet-stream" });
-            const file = new File([blob], item.name, { type: "application/octet-stream" });
-            return {
-              id: item.id,
-              originalFile: file,
-              name: item.name,
-              sourceExt: item.sourceExt,
-              targetFormat: item.targetFormat,
-              status: item.status,
-              progress: item.progress,
-              resultBlob: null,
-              resultFilename: item.resultFilename,
-              category: item.category,
-              errorMessage: item.errorMessage,
-            };
-          });
-        } catch (e) {
-          return [];
-        }
       }
     }
     return [];
@@ -132,24 +106,11 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
   const [isBatchConverting, setIsBatchConverting] = useState(false);
   const [imageQuality, setImageQuality] = useState(0.92);
 
-  // Save to session cache
+  // Persist live File objects in memory cache for tab navigation
   useEffect(() => {
     if (typeof window !== "undefined") {
       (window as any).__session_file_cache = (window as any).__session_file_cache || {};
-      (window as any).__session_file_cache['file_converter_items'] = fileList;
-      
-      const serializable = fileList.map(item => ({
-        id: item.id,
-        name: item.name,
-        sourceExt: item.sourceExt,
-        targetFormat: item.targetFormat,
-        status: item.status,
-        progress: item.progress,
-        resultFilename: item.resultFilename,
-        category: item.category,
-        errorMessage: item.errorMessage,
-      }));
-      sessionStorage.setItem("file_converter_serialized", JSON.stringify(serializable));
+      (window as any).__session_file_cache["file_converter_items"] = fileList;
     }
   }, [fileList]);
 
@@ -344,68 +305,50 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
     });
   };
 
-  // 2. Convert PDF to Text / DOCX
-  const convertPdfToTextOrDocx = async (file: File, targetExt: string): Promise<Blob> => {
-    const buffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
-
-    let fullText = "";
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const textContent = await page.getTextContent();
-      const pageText = textContent.items.map((it: any) => it.str).join(" ");
-      fullText += `--- Page ${i} ---\n${pageText}\n\n`;
-    }
-
-    if (targetExt === "txt") {
-      return new Blob([fullText], { type: "text/plain;charset=utf-8" });
-    }
-
-    // Export clean formatted document file for DOCX
-    const docxHtml = `
-      <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-      <head><meta charset='utf-8'><title>Converted Document</title></head>
-      <body style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6;">
-        <h2 style="color: #2563eb;">${file.name.replace(/\.[a-z0-9]+$/i, "")}</h2>
-        <div>${fullText.replace(/\n/g, "<br/>")}</div>
-      </body>
-      </html>
-    `;
-    return new Blob([docxHtml], { type: "application/msword;charset=utf-8" });
-  };
-
-  // 3. Convert Documents (DOCX, PDF, TXT, MD) using mammoth, marked, and jsPDF html plugin
+  // 2. Convert Documents (DOCX, PDF, TXT, MD) using mammoth, marked, DOMPurify, htmlToMarkdown, and jsPDF
   const convertDocument = async (file: File, sourceExt: string, targetExt: string): Promise<Blob> => {
     let htmlContent = "";
     let plainText = "";
 
     const ext = sourceExt.toLowerCase();
     if (ext === "docx" || ext === "doc") {
-      const mammoth = await import("mammoth");
+      const mammothModule = await import("mammoth");
+      const mammoth = mammothModule.default || mammothModule;
       const buffer = await file.arrayBuffer();
-      const htmlResult = await mammoth.convertToHtml({ arrayBuffer: buffer });
-      const textResult = await mammoth.extractRawText({ arrayBuffer: buffer });
-      htmlContent = htmlResult.value || "";
+      const htmlResult = await (mammoth as any).convertToHtml({ arrayBuffer: buffer });
+      const textResult = await (mammoth as any).extractRawText({ arrayBuffer: buffer });
+      htmlContent = DOMPurify.sanitize(htmlResult.value || "");
       plainText = textResult.value || "";
     } else if (ext === "md") {
       const text = await file.text();
       plainText = text;
-      htmlContent = await marked.parse(text);
+      htmlContent = DOMPurify.sanitize(await marked.parse(text));
     } else if (ext === "pdf") {
       const buffer = await file.arrayBuffer();
       const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
-      let fullText = "";
+      const pageBlocks: string[] = [];
+      const textBlocks: string[] = [];
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const textContent = await page.getTextContent();
-        const pageText = textContent.items.map((it: any) => it.str).join(" ");
-        fullText += `<p>${pageText}</p>`;
+        const pageText = textContent.items.map((it: any) => it.str).join(" ").trim();
+        textBlocks.push(`--- Page ${i} ---\n${pageText}`);
+        const escaped = pageText
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+        pageBlocks.push(`<p>${escaped}</p>`);
       }
-      plainText = fullText.replace(/<[^>]+>/g, "");
-      htmlContent = fullText;
+      plainText = textBlocks.join("\n\n");
+      htmlContent = pageBlocks.join("\n");
     } else {
       plainText = await file.text();
-      htmlContent = `<p>${plainText.replace(/\n/g, "<br/>")}</p>`;
+      const escaped = plainText
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\n/g, "<br/>");
+      htmlContent = `<p>${escaped}</p>`;
     }
 
     if (targetExt === "txt") {
@@ -413,32 +356,42 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
     }
 
     if (targetExt === "md") {
-      const mdContent = `# ${file.name.replace(/\.[a-z0-9]+$/i, "")}\n\n${plainText}`;
+      // Preserve rich formatting when converting DOCX → MD via htmlToMarkdown
+      const mdContent =
+        ext === "docx" && htmlContent
+          ? htmlToMarkdown(htmlContent)
+          : `# ${file.name.replace(/\.[a-z0-9]+$/i, "")}\n\n${plainText}`;
       return new Blob([mdContent], { type: "text/markdown;charset=utf-8" });
     }
 
-    if (targetExt === "docx") {
-      const docxHtml = `
+    if (targetExt === "doc" || targetExt === "docx") {
+      const safeTitle = file.name
+        .replace(/\.[a-z0-9]+$/i, "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+      const docHtml = `
         <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-        <head><meta charset='utf-8'><title>Converted Document</title></head>
-        <body style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6;">
-          <h2 style="color: #2563eb;">${file.name.replace(/\.[a-z0-9]+$/i, "")}</h2>
+        <head><meta charset='utf-8'><title>${safeTitle}</title></head>
+        <body style="font-family: Calibri, Arial, sans-serif; padding: 20px; line-height: 1.6;">
+          <h2 style="color: #2563eb;">${safeTitle}</h2>
           <div>${htmlContent}</div>
         </body>
         </html>
       `;
-      return new Blob([docxHtml], { type: "application/msword;charset=utf-8" });
+      return new Blob(["\ufeff", docHtml], { type: "application/msword;charset=utf-8" });
     }
 
     if (targetExt === "pdf") {
       const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
       addUnicodeFont(doc);
 
-      // Clean up Word/wingdings special bullet symbols & odd characters in htmlContent
-      const cleanHtml = htmlContent
-        .replace(/[\uF000-\uF0FF]/g, "•")
-        .replace(/%æ%/g, "")
-        .replace(/(<li[^>]*>)\s*[%æ%•\uF0B7\u2022\s]*/gi, "$1");
+      const cleanHtml = DOMPurify.sanitize(
+        htmlContent
+          .replace(/[\uF000-\uF0FF]/g, "•")
+          .replace(/%æ%/g, "")
+          .replace(/(<li[^>]*>)\s*[%æ%•\uF0B7\u2022\s]*/gi, "$1")
+      );
 
       const container = document.createElement("div");
       container.style.position = "fixed";
@@ -497,47 +450,49 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
           ${cleanHtml}
         </div>
       `;
+
       document.body.appendChild(container);
+      try {
+        const imgs = container.querySelectorAll("img");
+        if (imgs.length > 0) {
+          await Promise.all(
+            Array.from(imgs).map(
+              (img) =>
+                new Promise<void>((res) => {
+                  if (img.complete) res();
+                  else {
+                    img.onload = () => res();
+                    img.onerror = () => res();
+                  }
+                })
+            )
+          );
+        }
 
-      // Wait for any embedded images (e.g. from mammoth base64, etc.) to fully load
-      const imgs = container.querySelectorAll("img");
-      if (imgs.length > 0) {
-        await Promise.all(
-          Array.from(imgs).map(
-            (img) =>
-              new Promise<void>((res) => {
-                if (img.complete) res();
-                else {
-                  img.onload = () => res();
-                  img.onerror = () => res();
-                }
-              })
-          )
-        );
+        await new Promise<void>((resolve, reject) => {
+          doc.html(container, {
+            html2canvas: {
+              scale: 1,
+              useCORS: true,
+              allowTaint: true,
+              logging: false,
+            },
+            margin: [25, 25, 25, 25],
+            autoPaging: "text",
+            x: 0,
+            y: 0,
+            width: 545,
+            windowWidth: 545,
+            callback: () => {
+              resolve();
+            },
+          }).catch((err) => reject(err));
+        });
+
+        return doc.output("blob");
+      } finally {
+        if (container.parentNode) container.parentNode.removeChild(container);
       }
-
-      await new Promise<void>((resolve, reject) => {
-        doc.html(container, {
-          html2canvas: {
-            scale: 1,
-            useCORS: true,
-            allowTaint: true,
-            logging: false,
-          },
-          margin: [25, 25, 25, 25],
-          autoPaging: "text",
-          x: 0,
-          y: 0,
-          width: 545,
-          windowWidth: 545,
-          callback: () => {
-            resolve();
-          },
-        }).catch((err) => reject(err));
-      });
-
-      document.body.removeChild(container);
-      return doc.output("blob");
     }
 
     return new Blob([plainText], { type: "text/plain;charset=utf-8" });
@@ -580,9 +535,27 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
       return new Blob([csvText], { type: "text/csv;charset=utf-8" });
     }
 
+    if (sourceExt === "json" && targetExt === "xlsx") {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      const rows = Array.isArray(data) ? data : [data];
+      const newWb = XLSX.utils.book_new();
+      const newWs = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(newWb, newWs, "Converted");
+      const outArray = XLSX.write(newWb, { bookType: "xlsx", type: "array" });
+      return new Blob([outArray], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    }
+
     if (sourceExt === "json" && targetExt === "xml") {
       const text = await file.text();
       const data = JSON.parse(text);
+      const escapeXml = (v: unknown) =>
+        String(v ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
       const buildXml = (obj: any, rootName = "root"): string => {
         let xml = `<${rootName}>`;
         if (Array.isArray(obj)) {
@@ -591,11 +564,11 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
           });
         } else if (typeof obj === "object" && obj !== null) {
           Object.entries(obj).forEach(([k, v]) => {
-            const cleanKey = k.replace(/[^a-zA-Z0-9_]/g, "_");
-            xml += typeof v === "object" ? buildXml(v, cleanKey) : `<${cleanKey}>${v}</${cleanKey}>`;
+            const cleanKey = k.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/^[^a-zA-Z_]/, "_$&");
+            xml += typeof v === "object" && v !== null ? buildXml(v, cleanKey) : `<${cleanKey}>${escapeXml(v)}</${cleanKey}>`;
           });
         } else {
-          xml += String(obj);
+          xml += escapeXml(obj);
         }
         xml += `</${rootName}>`;
         return xml;
@@ -605,25 +578,64 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
       return new Blob([xmlText], { type: "application/xml;charset=utf-8" });
     }
 
+    if (sourceExt === "xml" && targetExt === "json") {
+      const text = await file.text();
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(text, "application/xml");
+      const parseErr = doc.querySelector("parsererror");
+      if (parseErr) {
+        throw new Error(lang === "vi" ? "Tệp XML không hợp lệ." : "Invalid XML document.");
+      }
+      const xmlNodeToObj = (node: Element): any => {
+        const children = Array.from(node.children);
+        const attrs = Array.from(node.attributes);
+        if (children.length === 0 && attrs.length === 0) {
+          return node.textContent?.trim() ?? "";
+        }
+        const obj: Record<string, any> = {};
+        for (const attr of attrs) {
+          obj[`@${attr.name}`] = attr.value;
+        }
+        if (children.length === 0) {
+          const textVal = node.textContent?.trim();
+          if (textVal) obj["#text"] = textVal;
+          return obj;
+        }
+        for (const child of children) {
+          const val = xmlNodeToObj(child);
+          const tag = child.tagName;
+          if (tag in obj) {
+            if (!Array.isArray(obj[tag])) obj[tag] = [obj[tag]];
+            obj[tag].push(val);
+          } else {
+            obj[tag] = val;
+          }
+        }
+        return obj;
+      };
+      const result = { [doc.documentElement.tagName]: xmlNodeToObj(doc.documentElement) };
+      return new Blob([JSON.stringify(result, null, 2)], { type: "application/json;charset=utf-8" });
+    }
+
     // Default fallback text
     const text = await file.text();
     return new Blob([text], { type: "text/plain;charset=utf-8" });
   };
 
-  // 5. Convert Audio / Video (MP4 to MP3, MP3 ↔ WAV ↔ AAC)
-  const convertAudioVideo = async (file: File, sourceExt: string, targetExt: string): Promise<Blob> => {
-    // Web Audio decoding for MP3/WAV/MP4 audio extraction
-    const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  // 5. Convert Audio / Video → Real PCM WAV via Web Audio API (with proper AudioContext cleanup)
+  const convertAudioVideo = async (file: File, _sourceExt: string, _targetExt: string): Promise<Blob> => {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const audioCtx = new AudioCtx();
     const arrayBuffer = await file.arrayBuffer();
 
     try {
-      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
       const numOfChan = audioBuffer.numberOfChannels;
       const length = audioBuffer.length * numOfChan * 2 + 44;
       const buffer = new ArrayBuffer(length);
       const view = new DataView(buffer);
       const channels: Float32Array[] = [];
-      let sampleRate = audioBuffer.sampleRate;
+      const sampleRate = audioBuffer.sampleRate;
       let offset = 0;
       let pos = 0;
 
@@ -666,11 +678,15 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
         offset++;
       }
 
-      const mimeType = targetExt === "mp3" ? "audio/mp3" : targetExt === "aac" ? "audio/aac" : "audio/wav";
-      return new Blob([buffer], { type: mimeType });
-    } catch (err) {
-      // Fallback pass-through blob
-      return new Blob([arrayBuffer], { type: file.type || "audio/mpeg" });
+      return new Blob([buffer], { type: "audio/wav" });
+    } catch {
+      throw new Error(
+        lang === "vi"
+          ? "Trình duyệt không giải mã được luồng âm thanh từ tệp này."
+          : "Browser could not decode the audio stream from this file."
+      );
+    } finally {
+      void audioCtx.close().catch(() => {});
     }
   };
 

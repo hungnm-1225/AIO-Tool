@@ -38,10 +38,7 @@ import {
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { useFilePaste, useDropzone } from "../utils/filePasteHelper";
-import * as pdfjsLib from "pdfjs-dist";
-
-// Initialize pdfjs-dist worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version || "4.2.67"}/pdf.worker.min.mjs`;
+import { pdfjsLib } from "../utils/pdfWorker";
 
 interface DirectoryAggregatorProps {
   state?: DirAggregatorState;

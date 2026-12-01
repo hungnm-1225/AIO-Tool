@@ -12,11 +12,10 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
     "@types/marked": "^6.0.0",
     "@vitejs/plugin-react": "^5.0.4",
-    "dotenv": "^17.2.3",
+    "dompurify": "^3.4.17",
     "express": "^4.21.2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",

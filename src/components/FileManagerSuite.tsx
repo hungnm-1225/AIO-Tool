@@ -1,10 +1,11 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { FileRenamerState, FileMetadataState } from "../types";
 import { useI18n } from "../utils/i18n";
 import FileRenamer from "./FileRenamer";
 import FileMetadataEditor from "./FileMetadataEditor";
-import FileConverter from "./FileConverter";
 import { MAIN_MENU_ITEMS } from "../utils/navigation";
+
+const FileConverter = lazy(() => import("./FileConverter"));
 
 interface FileManagerSuiteProps {
   renamerState: FileRenamerState;
@@ -63,7 +64,9 @@ export default function FileManagerSuite({
           <FileMetadataEditor hideInnerHeader state={metadataState} onChange={onMetadataChange} />
         )}
         {isConverter && (
-          <FileConverter hideInnerHeader subSlug={subSlug} />
+          <Suspense fallback={null}>
+            <FileConverter hideInnerHeader subSlug={subSlug} />
+          </Suspense>
         )}
       </div>
     </div>

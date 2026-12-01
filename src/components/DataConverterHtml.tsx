@@ -1348,7 +1348,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
                 <iframe
                   title="HTML Live Sandbox"
                   className="w-full h-full border-none rounded-lg bg-white"
-                  sandbox="allow-scripts"
+                  sandbox="allow-scripts allow-modals"
                   srcDoc={iframeSrcDoc}
                 />
               </div>
@@ -1570,7 +1570,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
                 <iframe
                   title="HTML Live Sandbox"
                   className="w-full h-full border-none rounded-lg bg-white"
-                  sandbox="allow-scripts"
+                  sandbox="allow-scripts allow-modals"
                   srcDoc={iframeSrcDoc}
                 />
               </div>

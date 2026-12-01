@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import * as pdfjsLib from "pdfjs-dist";
+import { pdfjsLib } from "../utils/pdfWorker";
 import { PDFDocument, degrees } from "pdf-lib";
 import JSZip from "jszip";
 import { useI18n } from "../utils/i18n";
@@ -29,9 +29,6 @@ import {
 import { toast } from "react-toastify";
 import { useFilePaste, useDropzone } from "../utils/filePasteHelper";
 import { motion, AnimatePresence } from "motion/react";
-
-// Set pdfjs worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version || "4.2.67"}/pdf.worker.min.mjs`;
 
 interface SplitRange {
   id: string;

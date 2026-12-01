@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import * as pdfjsLib from "pdfjs-dist";
+import { pdfjsLib } from "../utils/pdfWorker";
 import { jsPDF } from "jspdf";
 import { useI18n } from "../utils/i18n";
 import { pdfSessionStore } from "../utils/sessionHelper";
@@ -33,9 +33,6 @@ import {
   warpPerspective, 
   applyImageFilters 
 } from "../utils/perspectiveWarp";
-
-// Set pdfjs worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version || "4.2.67"}/pdf.worker.min.mjs`;
 
 interface EditPageItem {
   id: string;

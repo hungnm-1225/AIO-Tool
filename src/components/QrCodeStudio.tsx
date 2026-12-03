@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import jsQR from "jsqr";
 import { toast } from "react-toastify";
 import { useI18n } from "../utils/i18n";
 import { useDropzone, useFilePaste } from "../utils/filePasteHelper";
+import { decodeQrFromImageElement, decodeRgbaMultiPass } from "../utils/qrDecoder";
 import {
   QrContentType,
   QrPayloadInput,
@@ -307,11 +307,9 @@ export default function QrCodeStudio() {
                     if (sctx) {
                       sctx.drawImage(v, 0, 0, sc.width, sc.height);
                       const imgData = sctx.getImageData(0, 0, sc.width, sc.height);
-                      const found = jsQR(imgData.data, imgData.width, imgData.height, {
-                        inversionAttempts: "dontInvert",
-                      });
-                      if (found?.data) {
-                        recordScan(found.data);
+                      const foundData = decodeRgbaMultiPass(imgData.data, imgData.width, imgData.height);
+                      if (foundData) {
+                        recordScan(foundData);
                         stopCamera();
                         return;
                       }
@@ -340,7 +338,7 @@ export default function QrCodeStudio() {
     [facingMode, isVi, recordScan, stopCamera]
   );
 
-  // Decode QR from an uploaded/dropped/pasted image file
+  // Decode QR from an uploaded/dropped/pasted image file (multi-pass: BarcodeDetector + jsQR + dark neon/diamond support)
   const decodeQrFromFile = useCallback(
     async (file: File) => {
       const url = URL.createObjectURL(file);
@@ -352,21 +350,9 @@ export default function QrCodeStudio() {
           i.src = url;
         });
 
-        // Scale down overly huge photos for instant jsQR decoding
-        const maxDim = 1600;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) throw new Error("Canvas error");
-        ctx.drawImage(img, 0, 0, w, h);
-        const imgData = ctx.getImageData(0, 0, w, h);
-        const found = jsQR(imgData.data, w, h, { inversionAttempts: "attemptBoth" });
-        if (found?.data) {
-          recordScan(found.data);
+        const decoded = await decodeQrFromImageElement(img);
+        if (decoded) {
+          recordScan(decoded);
         } else {
           toast.warning(
             isVi
@@ -453,10 +439,10 @@ export default function QrCodeStudio() {
         </div>
       </div>
 
-      {/* Main Content */}
+      {/* Main Content — Full Width */}
       <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6">
         {mode === "generate" ? (
-          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT: Content + Customization Controls */}
             <div className="lg:col-span-7 space-y-5 min-w-0">
               {/* 1. Content Type Pills + Form */}
@@ -1107,13 +1093,43 @@ export default function QrCodeStudio() {
                 {/* Logo */}
                 {designTab === "logo" && (
                   <div className="space-y-4">
-                    {/* Built-in Vector Icon Presets */}
+                    {/* Social Media Vector Logos */}
                     <div>
                       <label className={labelCls}>
-                        {isVi ? "Chọn nhanh icon có sẵn (Vector)" : "Quick Built-in Vector Icons"}
+                        {isVi ? "Logo Mạng xã hội phổ biến" : "Popular Social Media Logos"}
+                      </label>
+                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                        {QR_LOGO_PRESETS.filter((p) => p.category === "social").map((preset) => {
+                          const active = style.logoDataUrl === preset.dataUrl;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => updateStyle({ logoDataUrl: preset.dataUrl, ecc: "H" })}
+                              title={isVi ? preset.labelVi : preset.labelEn}
+                              className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                                active
+                                  ? "border-sky-500 bg-sky-50 dark:bg-sky-950/50 ring-2 ring-sky-500/30"
+                                  : "border-slate-200 dark:border-slate-800 hover:border-sky-400"
+                              }`}
+                            >
+                              <img src={preset.dataUrl} alt={preset.labelEn} className="h-7 w-7 rounded-md" />
+                              <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-full">
+                                {isVi ? preset.labelVi : preset.labelEn}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Utility Vector Logos */}
+                    <div>
+                      <label className={labelCls}>
+                        {isVi ? "Icon Tiện ích khác" : "Utility Icons"}
                       </label>
                       <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                        {QR_LOGO_PRESETS.map((preset) => {
+                        {QR_LOGO_PRESETS.filter((p) => p.category === "utility").map((preset) => {
                           const active = style.logoDataUrl === preset.dataUrl;
                           return (
                             <button
@@ -1545,7 +1561,7 @@ export default function QrCodeStudio() {
               <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex flex-col items-center gap-4">
                 {/* Preview Canvas */}
                 <div
-                  className="w-full max-w-[300px] sm:max-w-[320px] flex items-center justify-center rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800"
+                  className="w-full max-w-[340px] xl:max-w-[380px] flex items-center justify-center rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800"
                   style={{
                     backgroundImage: style.transparentBg
                       ? "repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%)"
@@ -1640,8 +1656,8 @@ export default function QrCodeStudio() {
             </div>
           </div>
         ) : (
-          /* ═══ TAB 2: QR SCANNER ═══ */
-          <div className="max-w-4xl mx-auto space-y-5">
+          /* ═══ TAB 2: QR SCANNER — Full Width ═══ */
+          <div className="w-full space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Camera Scanner */}
               <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">

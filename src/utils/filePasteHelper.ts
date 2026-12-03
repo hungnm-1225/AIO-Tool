@@ -20,18 +20,27 @@ export interface UseFilePasteOptions {
   lang?: "vi" | "en";
 }
 
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"]);
+
 /**
- * Checks if a file matches the allowed extensions
+ * Checks if a file matches the allowed extensions (with MIME fallback for clipboard images)
  */
 export function isFileAccepted(file: File, acceptedExtensions?: string[]): boolean {
   if (!acceptedExtensions || acceptedExtensions.length === 0 || acceptedExtensions.includes("*")) {
     return true;
   }
-  const fileName = file.name.toLowerCase();
-  return acceptedExtensions.some((ext) => {
-    const cleanExt = ext.toLowerCase().startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`;
-    return fileName.endsWith(cleanExt);
-  });
+  const fileName = (file.name || "").toLowerCase();
+  const normalizedExts = acceptedExtensions.map((ext) =>
+    ext.toLowerCase().startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`
+  );
+  if (normalizedExts.some((ext) => fileName.endsWith(ext))) {
+    return true;
+  }
+  // Clipboard screenshots/copied images may omit filename extension
+  if (file.type && file.type.startsWith("image/") && normalizedExts.some((ext) => IMAGE_EXTENSIONS.has(ext))) {
+    return true;
+  }
+  return false;
 }
 
 /**

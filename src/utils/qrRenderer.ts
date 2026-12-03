@@ -112,14 +112,139 @@ function makeSvgIcon(bg: string, pathMarkup: string): string {
 
 export interface QrLogoPreset {
   id: string;
+  category: "social" | "utility";
   labelVi: string;
   labelEn: string;
   dataUrl: string;
 }
 
 export const QR_LOGO_PRESETS: QrLogoPreset[] = [
+  // Popular Social Media Logos (100% offline crisp vector SVGs)
+  {
+    id: "facebook",
+    category: "social",
+    labelVi: "Facebook",
+    labelEn: "Facebook",
+    dataUrl: makeSvgIcon(
+      "#1877F2",
+      '<path d="M36 52V35h6l1-7h-7v-4c0-2 1-3 3-3h4v-6h-6c-6 0-9 3-9 9v4h-6v7h6v17h8z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "zalo",
+    category: "social",
+    labelVi: "Zalo",
+    labelEn: "Zalo",
+    dataUrl: makeSvgIcon(
+      "#0068FF",
+      '<path d="M12 20c0-4 3-7 7-7h26c4 0 7 3 7 7v18c0 4-3 7-7 7H27l-9 6v-6h-1c-3 0-5-3-5-7V20z" fill="#fff"/><text x="32" y="34" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="14" fill="#0068FF">Zalo</text>'
+    ),
+  },
+  {
+    id: "messenger",
+    category: "social",
+    labelVi: "Messenger",
+    labelEn: "Messenger",
+    dataUrl: makeSvgIcon(
+      "#0084FF",
+      '<path d="M32 12c-11 0-20 8.3-20 18.6 0 5.9 2.9 11.1 7.5 14.5V52l6.8-3.7c1.8.5 3.7.8 5.7.8 11 0 20-8.3 20-18.5S43 12 32 12zm2 25l-5-5.4-9.8 5.4 10.8-11.5 5.1 5.4 9.7-5.4L34 37z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "youtube",
+    category: "social",
+    labelVi: "YouTube",
+    labelEn: "YouTube",
+    dataUrl: makeSvgIcon(
+      "#FF0000",
+      '<rect x="10" y="18" width="44" height="28" rx="8" fill="#fff"/><polygon points="27,25 41,32 27,39" fill="#FF0000"/>'
+    ),
+  },
+  {
+    id: "tiktok",
+    category: "social",
+    labelVi: "TikTok",
+    labelEn: "TikTok",
+    dataUrl: makeSvgIcon(
+      "#0F172A",
+      '<path d="M38 15c1.5 4.2 5 6.8 9 7.2v6c-3.5-.1-6.5-1.3-9-3.2v13.5c0 7-5.6 12.5-12.5 12.5S13 45.5 13 38.5 18.6 26 25.5 26c1 0 2 .1 2.8.4v6.4c-.8-.3-1.8-.5-2.8-.5-3.4 0-6.2 2.8-6.2 6.2s2.8 6.2 6.2 6.2 6.3-2.7 6.3-6.4V15H38z" fill="#25F4EE" transform="translate(-1.5,-1)"/><path d="M38 15c1.5 4.2 5 6.8 9 7.2v6c-3.5-.1-6.5-1.3-9-3.2v13.5c0 7-5.6 12.5-12.5 12.5S13 45.5 13 38.5 18.6 26 25.5 26c1 0 2 .1 2.8.4v6.4c-.8-.3-1.8-.5-2.8-.5-3.4 0-6.2 2.8-6.2 6.2s2.8 6.2 6.2 6.2 6.3-2.7 6.3-6.4V15H38z" fill="#FE2C55" transform="translate(1.5,1)"/><path d="M38 15c1.5 4.2 5 6.8 9 7.2v6c-3.5-.1-6.5-1.3-9-3.2v13.5c0 7-5.6 12.5-12.5 12.5S13 45.5 13 38.5 18.6 26 25.5 26c1 0 2 .1 2.8.4v6.4c-.8-.3-1.8-.5-2.8-.5-3.4 0-6.2 2.8-6.2 6.2s2.8 6.2 6.2 6.2 6.3-2.7 6.3-6.4V15H38z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "instagram",
+    category: "social",
+    labelVi: "Instagram",
+    labelEn: "Instagram",
+    dataUrl: makeSvgIcon(
+      "#E1306C",
+      '<rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#fff" stroke-width="4"/><circle cx="32" cy="32" r="8.5" fill="none" stroke="#fff" stroke-width="4"/><circle cx="43" cy="21" r="2.6" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "telegram",
+    category: "social",
+    labelVi: "Telegram",
+    labelEn: "Telegram",
+    dataUrl: makeSvgIcon(
+      "#229ED9",
+      '<path d="M49 17L13 31c-1.5.6-1.5 2.1-.2 2.5l9 2.8 3.5 11c.4 1.1 1.6 1.2 2.4.5l5-4.8 9.7 7.1c1.3.8 2.4.4 2.7-1.1l5.2-29.5c.4-1.8-.7-3.1-2.3-2.5zM25 36l17-10.7-13.5 12.8-.7 6-2.8-8.1z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "whatsapp",
+    category: "social",
+    labelVi: "WhatsApp",
+    labelEn: "WhatsApp",
+    dataUrl: makeSvgIcon(
+      "#25D366",
+      '<path d="M32 13c-10.5 0-19 8.4-19 18.8 0 3.4.9 6.6 2.6 9.4L13 51l10.1-2.6c2.7 1.4 5.7 2.2 8.9 2.2 10.5 0 19-8.4 19-18.8S42.5 13 32 13zm9.5 26.2c-.4 1.1-2.3 2.1-3.2 2.2-.8.1-1.9.2-3-.2-2.6-.8-6-2.5-8.4-5.4-2.4-2.8-3.9-6.2-4.1-7.4-.2-1.1.5-2.6 1.2-3.2.5-.5 1.2-.6 1.7-.6h1.2c.4 0 .9.2 1.3 1.1l1.5 3.6c.2.5.1 1-.2 1.4l-.9 1.1c-.3.3-.4.7-.1 1.2.8 1.4 2.2 3.1 4.4 4.1.5.2.9.2 1.2-.1l1.4-1.6c.4-.4.9-.5 1.4-.3l3.4 1.6c.5.2.9.5 1 .8.1.4.1 1.7-.3 2.8z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "x-twitter",
+    category: "social",
+    labelVi: "X (Twitter)",
+    labelEn: "X (Twitter)",
+    dataUrl: makeSvgIcon(
+      "#0F172A",
+      '<path d="M36.3 28.8L49 14h-3.1L34.9 26.8 26.2 14H15.5l13.3 19.4L15.5 49h3.1l11.6-13.5L39.5 49h10.7L36.3 28.8zm-4.2 4.9l-1.4-2-10.9-15.6h4.7l8.8 12.6 1.4 2 11.4 16.3h-4.7l-9.3-13.3z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "linkedin",
+    category: "social",
+    labelVi: "LinkedIn",
+    labelEn: "LinkedIn",
+    dataUrl: makeSvgIcon(
+      "#0A66C2",
+      '<circle cx="20" cy="20" r="3.5" fill="#fff"/><rect x="17" y="26.5" width="6" height="20.5" rx="1" fill="#fff"/><path d="M27.5 26.5h5.8v2.9c1.2-1.9 3.4-3.3 6.3-3.3 5 0 7.4 3.2 7.4 8.4V47h-6V35.8c0-2.7-1.1-4.3-3.4-4.3-2.5 0-4.1 1.7-4.1 4.5V47h-6V26.5z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "github",
+    category: "social",
+    labelVi: "GitHub",
+    labelEn: "GitHub",
+    dataUrl: makeSvgIcon(
+      "#181717",
+      '<path d="M32 13c-10.5 0-19 8.5-19 19 0 8.4 5.4 15.5 13 18 .9.2 1.3-.4 1.3-.9v-3.2c-5.3 1.1-6.4-2.5-6.4-2.5-.9-2.2-2.1-2.8-2.1-2.8-1.7-1.2.1-1.2.1-1.2 1.9.1 2.9 2 2.9 2 1.7 2.9 4.4 2.1 5.5 1.6.2-1.2.7-2.1 1.2-2.5-4.2-.5-8.7-2.1-8.7-9.4 0-2.1.7-3.8 2-5.1-.2-.5-.9-2.4.2-5 0 0 1.6-.5 5.2 2a18 18 0 0 1 9.5 0c3.6-2.5 5.2-2 5.2-2 1.1 2.6.4 4.5.2 5 1.2 1.3 2 3 2 5.1 0 7.3-4.5 8.9-8.7 9.4.7.6 1.3 1.8 1.3 3.6v5.3c0 .5.4 1.1 1.3.9 7.6-2.5 13-9.6 13-18 0-10.5-8.5-19-19-19z" fill="#fff"/>'
+    ),
+  },
+  {
+    id: "shopee",
+    category: "social",
+    labelVi: "Shopee",
+    labelEn: "Shopee",
+    dataUrl: makeSvgIcon(
+      "#EE4D2D",
+      '<path d="M23 22a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><rect x="14" y="22" width="36" height="29" rx="5" fill="#fff"/><text x="32" y="42" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="18" fill="#EE4D2D">S</text>'
+    ),
+  },
+
+  // Utility Icons
   {
     id: "wifi",
+    category: "utility",
     labelVi: "Wi-Fi",
     labelEn: "Wi-Fi",
     dataUrl: makeSvgIcon(
@@ -129,6 +254,7 @@ export const QR_LOGO_PRESETS: QrLogoPreset[] = [
   },
   {
     id: "bank",
+    category: "utility",
     labelVi: "Ngân hàng",
     labelEn: "Bank",
     dataUrl: makeSvgIcon(
@@ -138,6 +264,7 @@ export const QR_LOGO_PRESETS: QrLogoPreset[] = [
   },
   {
     id: "globe",
+    category: "utility",
     labelVi: "Website",
     labelEn: "Web",
     dataUrl: makeSvgIcon(
@@ -147,6 +274,7 @@ export const QR_LOGO_PRESETS: QrLogoPreset[] = [
   },
   {
     id: "phone",
+    category: "utility",
     labelVi: "Điện thoại",
     labelEn: "Phone",
     dataUrl: makeSvgIcon(
@@ -156,6 +284,7 @@ export const QR_LOGO_PRESETS: QrLogoPreset[] = [
   },
   {
     id: "mail",
+    category: "utility",
     labelVi: "Email",
     labelEn: "Email",
     dataUrl: makeSvgIcon(
@@ -165,6 +294,7 @@ export const QR_LOGO_PRESETS: QrLogoPreset[] = [
   },
   {
     id: "heart",
+    category: "utility",
     labelVi: "Yêu thích",
     labelEn: "Heart",
     dataUrl: makeSvgIcon(
@@ -174,6 +304,7 @@ export const QR_LOGO_PRESETS: QrLogoPreset[] = [
   },
   {
     id: "star",
+    category: "utility",
     labelVi: "Ngôi sao",
     labelEn: "Star",
     dataUrl: makeSvgIcon(
@@ -183,6 +314,7 @@ export const QR_LOGO_PRESETS: QrLogoPreset[] = [
   },
   {
     id: "cart",
+    category: "utility",
     labelVi: "Mua sắm",
     labelEn: "Shop",
     dataUrl: makeSvgIcon(
@@ -814,10 +946,10 @@ export async function renderQrToCanvas(
           break;
         case "diamond":
           ctx.beginPath();
-          ctx.moveTo(x + s / 2, y + s * 0.05);
-          ctx.lineTo(x + s * 0.95, y + s / 2);
-          ctx.lineTo(x + s / 2, y + s * 0.95);
-          ctx.lineTo(x + s * 0.05, y + s / 2);
+          ctx.moveTo(x + s / 2, y + s * 0.01);
+          ctx.lineTo(x + s * 0.99, y + s / 2);
+          ctx.lineTo(x + s / 2, y + s * 0.99);
+          ctx.lineTo(x + s * 0.01, y + s / 2);
           ctx.closePath();
           ctx.fill();
           break;

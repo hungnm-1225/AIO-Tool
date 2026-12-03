@@ -10,6 +10,8 @@ import {
 import { diffLines, diffCharacters } from "../diff";
 import { parseRoute } from "../navigation";
 import { buildQrPayload, buildVietQrPayload, crc16Ccitt, parseScannedQr } from "../qrPayload";
+import { decodeRgbaMultiPass } from "../qrDecoder";
+import QRCode from "qrcode";
 
 describe("formatters.ts", () => {
   it("beautifies and minifies JSON accurately", () => {
@@ -107,5 +109,58 @@ describe("qrPayload.ts", () => {
     expect(parsed.kind).toBe("wifi");
     expect(parsed.fields.ssid).toBe("Cafe;Home");
     expect(parsed.fields.password).toBe("p:ss");
+  });
+});
+
+describe("qrDecoder.ts (Dark Neon + Diamond QR)", () => {
+  it("decodes an inverted dark-background cyan-to-purple gradient diamond QR", () => {
+    const samplePayload = buildVietQrPayload("970436", "0123456789", "100000", "TEST");
+    const qr = QRCode.create(samplePayload, { errorCorrectionLevel: "H" });
+    const size = qr.modules.size;
+    const qz = 3;
+    const cell = 10;
+    const dim = (size + qz * 2) * cell;
+    const rgba = new Uint8ClampedArray(dim * dim * 4);
+
+    // Fill dark navy background (#0f172a)
+    for (let i = 0; i < dim * dim; i++) {
+      rgba[i * 4] = 15;
+      rgba[i * 4 + 1] = 23;
+      rgba[i * 4 + 2] = 42;
+      rgba[i * 4 + 3] = 255;
+    }
+
+    // Draw diamond dots & finder squares in cyan (#38bdf8) -> purple (#a855f7) gradient
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (!qr.modules.get(r, c)) continue;
+        const isFinder =
+          (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+        const t = (r + c) / (2 * size);
+        const cr = Math.round(56 + (168 - 56) * t);
+        const cg = Math.round(189 + (85 - 189) * t);
+        const cb = Math.round(248 + (247 - 248) * t);
+
+        const ox = (c + qz) * cell;
+        const oy = (r + qz) * cell;
+        const half = cell / 2;
+
+        for (let dy = 0; dy < cell; dy++) {
+          for (let dx = 0; dx < cell; dx++) {
+            const inside = isFinder
+              ? true
+              : Math.abs(dx + 0.5 - half) + Math.abs(dy + 0.5 - half) <= half * 0.98;
+            if (!inside) continue;
+            const p = ((oy + dy) * dim + (ox + dx)) * 4;
+            rgba[p] = cr;
+            rgba[p + 1] = cg;
+            rgba[p + 2] = cb;
+          }
+        }
+      }
+    }
+
+    const decoded = decodeRgbaMultiPass(rgba, dim, dim);
+    expect(decoded).toBe(samplePayload);
   });
 });

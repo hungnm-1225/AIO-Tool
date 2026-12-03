@@ -1,0 +1,111 @@
+import { describe, it, expect } from "vitest";
+import {
+  beautifyJson,
+  minifyJson,
+  beautifyHtml,
+  minifyJs,
+  csvToJson,
+  jsonToCsv,
+} from "../formatters";
+import { diffLines, diffCharacters } from "../diff";
+import { parseRoute } from "../navigation";
+import { buildQrPayload, buildVietQrPayload, crc16Ccitt, parseScannedQr } from "../qrPayload";
+
+describe("formatters.ts", () => {
+  it("beautifies and minifies JSON accurately", () => {
+    expect(minifyJson('{ "a": 1, "b": [2, 3] }')).toBe('{"a":1,"b":[2,3]}');
+    expect(beautifyJson('{"a":1}')).toBe('{\n  "a": 1\n}');
+  });
+
+  it("parses RFC 4180 CSV with apostrophes, escaped quotes, BOM, and multiline cells", () => {
+    const csv = `\uFEFFname,note,bio\nO'Brien,"He said ""hi""","line1\nline2"\nAnna,don't worry,simple`;
+    const rows = csvToJson(csv);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual({ name: "O'Brien", note: 'He said "hi"', bio: "line1\nline2" });
+    expect(rows[1]).toEqual({ name: "Anna", note: "don't worry", bio: "simple" });
+  });
+
+  it("jsonToCsv computes union of keys across all objects", () => {
+    const out = jsonToCsv([{ a: 1 }, { a: 2, b: "hello" }]);
+    expect(out).toBe('"a","b"\n"1",""\n"2","hello"');
+  });
+
+  it("minifyJs preserves URLs in strings while stripping real comments", () => {
+    const src = 'const u = "https://example.com/a//b"; // line comment\n/* block */ return u;';
+    const out = minifyJs(src);
+    expect(out).toContain('"https://example.com/a//b"');
+    expect(out).not.toContain("line comment");
+    expect(out).not.toContain("block");
+    expect(out).toContain("return u;");
+  });
+
+  it("beautifyHtml preserves <pre> whitespace and handles void tags", () => {
+    const out = beautifyHtml('<div><img src="x.png"><pre>  a   b\n</pre><p>hi</p></div>');
+    expect(out).toContain("<pre>  a   b\n</pre>");
+    expect(out).toContain("  <p>");
+  });
+});
+
+describe("diff.ts", () => {
+  it("detects added, removed, and modified lines", () => {
+    const res = diffLines("line1\nold\nline3", "line1\nnew\nline3\nline4");
+    expect(res.map((r) => r.type)).toEqual(["equal", "modified", "equal", "added"]);
+  });
+
+  it("supports case-insensitive character diff", () => {
+    const tokens = diffCharacters("Hello", "hello", { ignoreCase: true });
+    expect(tokens).toEqual([{ type: "equal", value: "hello" }]);
+  });
+});
+
+describe("navigation.ts", () => {
+  it("resolves clean routes including qr-studio and markdown-editor", () => {
+    const qr = parseRoute("/web-data-html/qr-studio");
+    expect(qr.mainSlug).toBe("web-data-html");
+    expect(qr.subSlug).toBe("qr-studio");
+    expect(qr.shouldRedirect).toBe(false);
+
+    const legacy = parseRoute("#markdown-editor");
+    expect(legacy.targetPath).toBe("/web-data-html/markdown-editor");
+    expect(legacy.shouldRedirect).toBe(true);
+  });
+});
+
+describe("qrPayload.ts", () => {
+  it("computes standard EMVCo CRC-16/CCITT-FALSE", () => {
+    // Standard test vector: "123456789" -> 0x29B1
+    expect(crc16Ccitt("123456789")).toBe("29B1");
+  });
+
+  it("builds valid VietQR EMVCo payload and parses it back", () => {
+    const payload = buildVietQrPayload("970436", "0123456789", "50000", "Thanh toán đơn hàng");
+    expect(payload.startsWith("000201010212")).toBe(true);
+    expect(payload).toContain("A000000727");
+    expect(payload).toContain("5303704");
+    expect(payload).toContain("540550000");
+    expect(payload).toContain("Thanh toan don hang");
+
+    const parsed = parseScannedQr(payload);
+    expect(parsed.kind).toBe("vietqr");
+    expect(parsed.fields.accountNo).toBe("0123456789");
+    expect(parsed.fields.bank).toContain("Vietcombank");
+  });
+
+  it("builds and parses Wi-Fi QR payloads with special characters", () => {
+    const wifiStr = buildQrPayload({
+      type: "wifi",
+      url: "",
+      text: "",
+      wifi: { ssid: "Cafe;Home", password: "p:ss", encryption: "WPA", hidden: false },
+      vietqr: { bankBin: "", accountNo: "", amount: "", memo: "" },
+      vcard: { firstName: "", lastName: "", phone: "", email: "", org: "", title: "", website: "", address: "" },
+      email: { to: "", subject: "", body: "" },
+      phone: "",
+      sms: { phone: "", message: "" },
+    });
+    const parsed = parseScannedQr(wifiStr);
+    expect(parsed.kind).toBe("wifi");
+    expect(parsed.fields.ssid).toBe("Cafe;Home");
+    expect(parsed.fields.password).toBe("p:ss");
+  });
+});

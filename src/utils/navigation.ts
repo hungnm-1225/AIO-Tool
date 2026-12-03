@@ -22,6 +22,7 @@ import {
   Scissors,
   FileCheck2,
   FileStack,
+  QrCode,
   FolderSync as FolderSyncIcon
 } from "lucide-react";
 import { ActiveModule } from "../types";
@@ -157,6 +158,15 @@ export const MAIN_MENU_ITEMS: MainMenuItem[] = [
         descriptionEn: "Split-view Markdown editor with live WYSIWYG Word-style preview",
         icon: BookOpen,
         componentKey: "markdown-editor",
+      },
+      {
+        subSlug: "qr-studio",
+        labelVi: "Tạo & Quét Mã QR",
+        labelEn: "QR Code Studio",
+        descriptionVi: "Tạo mã QR tùy biến sâu (chấm, góc, gradient, logo, khung, VietQR) & quét QR bằng Camera/Ảnh",
+        descriptionEn: "Custom QR generator (dots, corners, gradients, logo, frames, VietQR) & Camera/Image scanner",
+        icon: QrCode,
+        componentKey: "qr-studio",
       },
     ],
   },
@@ -312,6 +322,8 @@ const LEGACY_HASH_MAP: Record<string, { mainSlug: string; subSlug: string }> = {
   "live-html-runner": { mainSlug: "web-data-html", subSlug: "live-html-runner" },
   "soan-thao-markdown": { mainSlug: "web-data-html", subSlug: "markdown-editor" },
   "markdown-editor": { mainSlug: "web-data-html", subSlug: "markdown-editor" },
+  "qr-code": { mainSlug: "web-data-html", subSlug: "qr-studio" },
+  "qr-studio": { mainSlug: "web-data-html", subSlug: "qr-studio" },
 
   // Excel suite
   "bo-cong-cu-excel": { mainSlug: "excel-suite", subSlug: "merge-table" },

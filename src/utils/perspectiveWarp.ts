@@ -247,3 +247,82 @@ export function applyImageFilters(
   outCtx.putImageData(outImageData, 0, 0);
   return outCanvas;
 }
+
+let warpWorkerInstance: Worker | null = null;
+let warpRequestId = 0;
+
+function getWarpWorker(): Worker | null {
+  if (typeof Worker === "undefined") return null;
+  if (!warpWorkerInstance) {
+    try {
+      warpWorkerInstance = new Worker(new URL("../workers/warp.worker.ts", import.meta.url), {
+        type: "module",
+      });
+    } catch {
+      return null;
+    }
+  }
+  return warpWorkerInstance;
+}
+
+/**
+ * Offloads 4-point perspective warp to a Web Worker using Transferable buffers
+ * so high-resolution document scans don't block the UI thread.
+ */
+export async function warpPerspectiveAsync(
+  sourceCanvas: HTMLCanvasElement,
+  points: [Point, Point, Point, Point],
+  targetWidth?: number,
+  targetHeight?: number
+): Promise<HTMLCanvasElement> {
+  const worker = getWarpWorker();
+  if (!worker) {
+    return warpPerspective(sourceCanvas, points, targetWidth, targetHeight);
+  }
+
+  const dims = calculateDestinationDimensions(points);
+  const outW = targetWidth || dims.width;
+  const outH = targetHeight || dims.height;
+
+  const srcCtx = sourceCanvas.getContext("2d");
+  if (!srcCtx) throw new Error("Could not get source canvas context");
+  const srcImageData = srcCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+  const srcCopy = new Uint8ClampedArray(srcImageData.data);
+
+  return new Promise<HTMLCanvasElement>((resolve) => {
+    const id = ++warpRequestId;
+    const handleMessage = (e: MessageEvent<{ id: number; outBuffer: ArrayBuffer; outW: number; outH: number }>) => {
+      if (e.data.id !== id) return;
+      worker.removeEventListener("message", handleMessage);
+      worker.removeEventListener("error", handleError);
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = e.data.outW;
+      outCanvas.height = e.data.outH;
+      const outCtx = outCanvas.getContext("2d");
+      if (outCtx) {
+        const imgData = new ImageData(new Uint8ClampedArray(e.data.outBuffer), e.data.outW, e.data.outH);
+        outCtx.putImageData(imgData, 0, 0);
+      }
+      resolve(outCanvas);
+    };
+    const handleError = () => {
+      worker.removeEventListener("message", handleMessage);
+      worker.removeEventListener("error", handleError);
+      resolve(warpPerspective(sourceCanvas, points, targetWidth, targetHeight));
+    };
+    worker.addEventListener("message", handleMessage);
+    worker.addEventListener("error", handleError);
+    worker.postMessage(
+      {
+        id,
+        srcBuffer: srcCopy.buffer,
+        srcW: sourceCanvas.width,
+        srcH: sourceCanvas.height,
+        outW,
+        outH,
+        points,
+      },
+      [srcCopy.buffer]
+    );
+  });
+}

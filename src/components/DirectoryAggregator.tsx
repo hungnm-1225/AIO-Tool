@@ -1376,9 +1376,7 @@ export default function DirectoryAggregator({
               }`}>
                 <input
                   type="file"
-                  // @ts-ignore
-                  webkitdirectory=""
-                  directory=""
+                  {...({ webkitdirectory: "", directory: "" } as React.InputHTMLAttributes<HTMLInputElement>)}
                   multiple
                   onChange={handleDirectoryUpload}
                   className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"

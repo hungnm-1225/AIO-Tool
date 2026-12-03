@@ -63,30 +63,9 @@ export default function FileRenamer({ state, onChange, hideInnerHeader = false }
 
   const [files, setFiles] = useState<FileItem[]>(() => {
     if (typeof window !== "undefined") {
-      const cached = (window as any).__session_file_cache?.['file_renamer_items'];
-      if (cached && cached.length > 0) {
+      const cached = (window as any).__session_file_cache?.["file_renamer_items"];
+      if (Array.isArray(cached) && cached.length > 0) {
         return cached;
-      }
-      
-      const stored = sessionStorage.getItem("file_renamer_serialized");
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          return parsed.map((item: any) => {
-            const blob = new Blob([""], { type: "application/octet-stream" });
-            const file = new File([blob], item.originalName, { type: "application/octet-stream" });
-            return {
-              id: item.id,
-              file,
-              originalName: item.originalName,
-              originalExt: item.originalExt,
-              nameWithoutExt: item.nameWithoutExt,
-              customOverride: item.customOverride,
-            };
-          });
-        } catch (e) {
-          return [];
-        }
       }
     }
     return [];

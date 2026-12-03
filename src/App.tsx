@@ -19,6 +19,7 @@ const PdfSplit = lazy(() => import("./components/PdfSplit"));
 const PdfEdit = lazy(() => import("./components/PdfEdit"));
 const FileManagerSuite = lazy(() => import("./components/FileManagerSuite"));
 const MarkdownEditor = lazy(() => import("./components/MarkdownEditor"));
+const QrCodeStudio = lazy(() => import("./components/QrCodeStudio"));
 
 const STORAGE_KEY = "vibe_code_aio_state";
 
@@ -322,6 +323,8 @@ function MainApp() {
             {state.activeModule === ActiveModule.DATA_CONVERTER && (
               currentSubSlug === "markdown-editor" ? (
                 <MarkdownEditor />
+              ) : currentSubSlug === "qr-studio" ? (
+                <QrCodeStudio />
               ) : (
                 <DataConverterHtml
                   state={state.dataConverter}

@@ -71,7 +71,10 @@ Dự án áp dụng hệ sinh thái công nghệ hiện đại nhất (Modern We
 | **`lucide-react`** | `^0.546.0` | Bộ icon SVG phong phú, hiện đại và đồng bộ phong cách visual cho toàn bộ hệ thống. |
 | **`react-toastify`** | `^11.1.0` | Hệ thống thông báo trạng thái nổi (Toast Notifications: success, error, info, warning). |
 | **`mammoth`** | `^1.12.0` | Trích xuất văn bản từ tệp Word (.docx) sang HTML/Markdown phục vụ chuyển đổi tài liệu. |
-| **`marked`** | `^18.0.7` | Trình biên dịch Markdown sang HTML tốc độ cao. |
+| **`marked`** / **`dompurify`** | `^18.0.7` / `^3.4.17` | Trình biên dịch Markdown sang HTML tốc độ cao kèm làm sạch chống XSS. |
+| **`qrcode`** / **`jsqr`** | `^1.5.4` / `^1.4.0` | Tạo mã QR tùy biến sâu (Canvas/SVG + VietQR) và giải mã QR từ Camera/Ảnh hoàn toàn Client-Side. |
+| **`vite-plugin-pwa`** | `^0.21.1` | Hỗ trợ cài đặt ứng dụng PWA Offline-First với precaching tự động. |
+| **`vitest`** | `^3.0.9` | Framework Unit Test nhanh cho các thuật toán và parser lõi trong `src/utils/`. |
 | **`tesseract.js`** | `^7.0.0` | Engine OCR (Optical Character Recognition) chạy WebAssembly trích xuất chữ viết từ ảnh. |
 | **`html2canvas`** | `^1.4.1` | Render DOM element thành HTML5 Canvas phục vụ in ấn hoặc xuất ảnh chất lượng cao. |
 
@@ -423,6 +426,8 @@ Hệ thống hỗ trợ truy cập trực tiếp qua các URL phân cấp chuẩ
 | `/web-data-html` | `format-json-csv` | Định Dạng JSON & CSV / Format JSON & CSV | `DataConverterHtml.tsx` |
 | `/web-data-html` | `json-grid-viewer` | Xem Lưới JSON / JSON Grid Viewer | `DataConverterHtml.tsx` |
 | `/web-data-html` | `live-html-runner` | Trình Chạy Live HTML / Live HTML Runner | `DataConverterHtml.tsx` |
+| `/web-data-html` | `markdown-editor` | Soạn Thảo Markdown / Markdown Editor (MD ↔ Word, xuất `.md`/`.doc`/`.pdf`) | `MarkdownEditor.tsx` |
+| `/web-data-html` | `qr-studio` | Tạo & Quét Mã QR / QR Code Studio (tùy biến kiểu chấm/góc/gradient/logo/khung, VietQR, Camera/Ảnh) | `QrCodeStudio.tsx` |
 | `/excel-suite` | `merge-table` | Gộp Bảng Dữ Liệu / Merge Table (Common & Key) | `MergeTable.tsx` |
 | `/excel-suite` | `split-by-column` | Tách File Theo Cột / Split by Column | `ExcelSplitByColumn.tsx` |
 | `/pdf-suite` | `create-pdf-from-images` | Chuyển Ảnh Sang PDF / Create PDF from Images | `DocScannerPdf.tsx` |
@@ -481,12 +486,13 @@ npm run dev
 ```
 Ứng dụng sẽ khởi động tại: `http://localhost:3000` (hoặc `http://0.0.0.0:3000`). Mọi thay đổi trong mã nguồn sẽ tự động phản ánh tức thì qua Hot Module Replacement (HMR).
 
-### 9.3. Kiểm Tra Toàn Vẹn Mã Nguồn (Type Checking)
-Trước khi tạo Git commit hoặc chuyển giao mã, bắt buộc phải chạy lệnh kiểm tra kiểu tĩnh:
+### 9.3. Kiểm Tra Toàn Vẹn Mã Nguồn & Unit Test
+Trước khi tạo Git commit hoặc chuyển giao mã, chạy kiểm tra kiểu tĩnh và unit test:
 ```bash
 npm run lint
+npm test
 ```
-*Kết quả phải hoàn thành với mã thoát 0 (Zero errors).*
+*Cả hai lệnh phải hoàn thành với mã thoát 0 (Zero errors).*
 
 ### 9.4. Đóng Gói Sản Phẩm (Production Build)
 ```bash

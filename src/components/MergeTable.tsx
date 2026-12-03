@@ -209,7 +209,7 @@ export default function MergeTable({
     onFilesPasted: (files) => {
       processKeyMergeFiles(files);
     },
-    enabled: activeTab === "key_based",
+    enabled: activeTab === "key-based",
     lang,
   });
 
@@ -219,7 +219,7 @@ export default function MergeTable({
       processKeyMergeFiles(files);
     },
     lang,
-    disabled: activeTab !== "key_based",
+    disabled: activeTab !== "key-based",
   });
 
   // Open Preview Modal for a KeyMergeFile

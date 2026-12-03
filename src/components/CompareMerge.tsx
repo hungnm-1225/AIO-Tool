@@ -2,7 +2,8 @@ import React, { useState, useEffect } from "react";
 import { toast } from "react-toastify";
 import { CompareMergeState } from "../types";
 import { useI18n } from "../utils/i18n";
-import { diffLines, LineDiff, DiffToken } from "../utils/diff";
+import { LineDiff, DiffToken } from "../utils/diff";
+import { diffLinesAsync } from "../utils/diffWorkerClient";
 import { navigateTo } from "../utils/navigation";
 import { 
   GitCompare, 
@@ -80,7 +81,7 @@ export default function CompareMerge({ state, onChange, subSlug, hideInnerHeader
   };
 
   // --- SUB-FEATURE 1: TEXT DIFF ---
-  const handleCompare = () => {
+  const handleCompare = async () => {
     const orig = state.diffOriginal || "";
     const mod = state.diffModified || "";
     
@@ -97,7 +98,7 @@ export default function CompareMerge({ state, onChange, subSlug, hideInnerHeader
       showToast("The files are completely identical!");
     } else {
       setIsIdentical(false);
-      const results = diffLines(orig, mod, { ignoreCase: !!state.ignoreCase });
+      const results = await diffLinesAsync(orig, mod, { ignoreCase: !!state.ignoreCase });
       setDiffResults(results);
       showToast("Differences detected!");
     }

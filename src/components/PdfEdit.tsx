@@ -338,11 +338,15 @@ export default function PdfEdit() {
     setCropPoints([...item.cropPoints]);
   };
 
-  const handleCropPointMouseDown = (pIdx: number) => {
+  const handleCropPointMouseDown = (pIdx: number, e?: React.PointerEvent) => {
+    if (e) {
+      e.preventDefault();
+      (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    }
     setDraggingPointIdx(pIdx);
   };
 
-  const handleCropMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+  const handleCropMouseMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (draggingPointIdx === null || cropIdx === null) return;
     const svgRect = e.currentTarget.getBoundingClientRect();
 
@@ -506,16 +510,16 @@ export default function PdfEdit() {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-[#0B0F1A]" id="pdf-edit-container">
       {/* Upper Action Bar / Header */}
-      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex-shrink-0 h-10 w-10 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-md shadow-purple-600/20">
-            <Sliders className="h-5 w-5" />
+      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-4 py-3 md:px-6 md:py-4 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4 flex-shrink-0">
+        <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+          <div className="flex-shrink-0 h-8 w-8 md:h-10 md:w-10 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-md shadow-purple-600/20">
+            <Sliders className="h-4 w-4 md:h-5 md:w-5" />
           </div>
-          <div>
-            <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <span>{lang === "vi" ? "Chỉnh Sửa PDF Nâng Cao" : "Advanced PDF Editor"}</span>
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+              {lang === "vi" ? "Chỉnh Sửa PDF Nâng Cao" : "Advanced PDF Editor"}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2 md:line-clamp-none">
               {lang === "vi" 
                 ? "Trình chỉnh sửa PDF toàn diện: Ghép các trang từ ảnh hoặc các file PDF khác vào dự án, sau đó nắn góc 4 điểm, chỉnh bộ lọc CamScanner (màu nhiệm, trắng đen), xoay/sắp xếp lại trang."
                 : "All-in-one PDF compiler: Import pages from images or other PDFs, then crop with 4-point perspective warping, apply CamScanner filters, and arrange."}
@@ -525,7 +529,7 @@ export default function PdfEdit() {
       </div>
 
       {/* Main Body Content Scrollable Area */}
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6">
         {loading && pages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 bg-white dark:bg-[#111827] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs w-full">
             <Loader2 className="h-10 w-10 text-purple-500 animate-spin" />
@@ -899,14 +903,15 @@ export default function PdfEdit() {
                     className="max-h-[50vh] max-w-[80vw] object-contain block opacity-100 pointer-events-none rounded-sm"
                   />
 
-                  {/* SVG Drag Handle Overlay */}
+                  {/* SVG Drag Handle Overlay (Pointer Events + touch-none for mobile & desktop) */}
                   {cropImageRef.current && (
                     <svg
-                      onMouseMove={handleCropMouseMove}
-                      onMouseUp={handleCropMouseUp}
-                      onMouseLeave={handleCropMouseUp}
+                      onPointerMove={handleCropMouseMove}
+                      onPointerUp={handleCropMouseUp}
+                      onPointerCancel={handleCropMouseUp}
+                      onPointerLeave={handleCropMouseUp}
                       viewBox={`0 0 ${cropImageDims.width} ${cropImageDims.height}`}
-                      className="absolute inset-0 w-full h-full select-none cursor-crosshair overflow-visible z-20"
+                      className="absolute inset-0 w-full h-full select-none touch-none cursor-crosshair overflow-visible z-20"
                     >
                       {/* Grid Polygon Lines */}
                       <polygon
@@ -917,13 +922,13 @@ export default function PdfEdit() {
                       {/* 4 Interactive corner handle circles */}
                       {cropPoints.map((pt, pIdx) => (
                         <g key={pIdx}>
-                          {/* Inner touch target */}
+                          {/* Generous touch target */}
                           <circle
                             cx={pt.x}
                             cy={pt.y}
-                            r={Math.round(cropImageDims.width * 0.015 + 10)}
-                            className="fill-transparent cursor-pointer"
-                            onMouseDown={() => handleCropPointMouseDown(pIdx)}
+                            r={Math.round(cropImageDims.width * 0.025 + 14)}
+                            className="fill-transparent cursor-pointer touch-none"
+                            onPointerDown={(e) => handleCropPointMouseDown(pIdx, e)}
                           />
                           {/* Visible ring */}
                           <circle

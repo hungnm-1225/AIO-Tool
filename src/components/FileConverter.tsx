@@ -820,11 +820,11 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
         </div>
       )}
 
-      {/* Category Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2 mb-6">
+      {/* Category Filter Pills (single-row swipeable on mobile, wrapped on desktop) */}
+      <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-2 mb-5 sm:mb-6 pb-0.5">
         <button
           onClick={() => setActiveCategory("all")}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+          className={`flex-shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
             activeCategory === "all"
               ? "bg-amber-600 text-white shadow-xs"
               : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
@@ -836,19 +836,19 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
 
         <button
           onClick={() => setActiveCategory("document")}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+          className={`flex-shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
             activeCategory === "document"
               ? "bg-amber-600 text-white shadow-xs"
               : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
           }`}
         >
           <FileText className="h-3.5 w-3.5" />
-          <span>{lang === "vi" ? `Tài Liệu (PDF/DOCX/TXT/MD) (${categoryCounts.document})` : `Documents (${categoryCounts.document})`}</span>
+          <span>{lang === "vi" ? `Tài Liệu (${categoryCounts.document})` : `Documents (${categoryCounts.document})`}</span>
         </button>
 
         <button
           onClick={() => setActiveCategory("image")}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+          className={`flex-shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
             activeCategory === "image"
               ? "bg-amber-600 text-white shadow-xs"
               : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
@@ -860,7 +860,7 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
 
         <button
           onClick={() => setActiveCategory("audio_video")}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+          className={`flex-shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
             activeCategory === "audio_video"
               ? "bg-amber-600 text-white shadow-xs"
               : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
@@ -872,7 +872,7 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
 
         <button
           onClick={() => setActiveCategory("data")}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+          className={`flex-shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
             activeCategory === "data"
               ? "bg-amber-600 text-white shadow-xs"
               : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
@@ -886,7 +886,7 @@ export default function FileConverter({ subSlug, hideInnerHeader = false }: File
       {/* Upload Dropzone */}
       <div
         {...dropzoneProps}
-        className={`relative border-2 border-dashed rounded-2xl p-8 md:p-10 transition-all text-center flex flex-col items-center justify-center cursor-pointer group mb-6 shadow-xs ${
+        className={`relative border-2 border-dashed rounded-2xl p-5 sm:p-8 md:p-10 transition-all text-center flex flex-col items-center justify-center cursor-pointer group mb-6 shadow-xs ${
           isDropzoneDragging
             ? "border-amber-500 bg-amber-100/50 dark:bg-amber-950/40 scale-[0.99]"
             : "border-amber-300 dark:border-amber-700/60 bg-amber-50/30 dark:bg-amber-950/10 hover:bg-amber-50/60 dark:hover:bg-amber-950/20"

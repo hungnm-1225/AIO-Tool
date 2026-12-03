@@ -679,7 +679,7 @@ export default function TextUtilities({ state, onChange, subSlug, hideInnerHeade
   const slicerCounts = getCounts(slicerInputText, true, false);
 
   return (
-    <div className="flex-1 overflow-auto bg-slate-50 dark:bg-[#0B0F1A] p-6 space-y-6">
+    <div className="flex-1 overflow-auto bg-slate-50 dark:bg-[#0B0F1A] p-3.5 sm:p-5 md:p-6 space-y-4 md:space-y-6">
       {/* Header Info */}
       {!hideInnerHeader && (
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-5">

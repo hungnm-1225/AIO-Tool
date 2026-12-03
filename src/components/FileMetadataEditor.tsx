@@ -389,7 +389,7 @@ export default function FileMetadataEditor({
       <div
         {...dropzoneProps}
         onClick={() => fileInputRef.current?.click()}
-        className={`relative border-2 border-dashed rounded-2xl p-8 md:p-10 transition-all text-center flex flex-col items-center justify-center cursor-pointer group shadow-xs ${
+        className={`relative border-2 border-dashed rounded-2xl p-5 sm:p-8 md:p-10 transition-all text-center flex flex-col items-center justify-center cursor-pointer group shadow-xs ${
           isDropzoneDragging
             ? "border-amber-500 bg-amber-100/50 dark:bg-amber-950/40 scale-[0.99]"
             : "border-amber-300 dark:border-amber-700/60 bg-amber-50/30 dark:bg-amber-950/10 hover:bg-amber-50/60 dark:hover:bg-amber-950/20"

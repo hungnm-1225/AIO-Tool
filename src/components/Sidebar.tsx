@@ -18,6 +18,7 @@ interface SidebarProps {
   currentSubSlug: string;
   theme: "dark" | "light";
   toggleTheme: () => void;
+  isMobileDrawerOpen?: boolean;
   onCloseMobileDrawer?: () => void;
 }
 
@@ -26,14 +27,16 @@ export default function Sidebar({
   currentSubSlug,
   theme,
   toggleTheme,
+  isMobileDrawerOpen = false,
   onCloseMobileDrawer,
 }: SidebarProps) {
   const { lang, setLang, t } = useI18n();
 
-  // Collapsed sidebar state (narrow vs wide)
+  // Collapsed sidebar state (desktop only — mobile drawer always expands to full width)
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem("sidebar-collapsed") === "true";
   });
+  const effectiveCollapsed = isCollapsed && !isMobileDrawerOpen;
 
   // Accordion state: Record of mainSlug -> boolean (Default: all closed)
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
@@ -124,10 +127,10 @@ export default function Sidebar({
   };
 
   return (
-    <aside className={`${isCollapsed ? "w-[76px]" : "w-72"} transition-all duration-300 flex-shrink-0 border-r border-slate-200 bg-white dark:border-slate-800/80 dark:bg-[#111827] flex flex-col justify-between h-full select-none`}>
+    <aside className={`${effectiveCollapsed ? "w-[76px]" : "w-[82vw] max-w-[288px] md:w-72"} transition-all duration-300 flex-shrink-0 border-r border-slate-200 bg-white dark:border-slate-800/80 dark:bg-[#111827] flex flex-col justify-between h-full select-none`}>
       {/* Top Header & Brand */}
       <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
-        {isCollapsed ? (
+        {effectiveCollapsed ? (
           <div className="p-4 flex flex-col items-center gap-4 border-b border-slate-100 dark:border-slate-800/60">
             <div className="h-10 w-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-600/20">
               <Sliders className="h-5 w-5" />
@@ -234,7 +237,7 @@ export default function Sidebar({
         )}
 
         {/* Collapsible Accordion Navigation List */}
-        <div className={`p-3 space-y-1.5 ${isCollapsed ? "flex flex-col items-center" : ""}`}>
+        <div className={`p-3 space-y-1.5 ${effectiveCollapsed ? "flex flex-col items-center" : ""}`}>
           {MAIN_MENU_ITEMS.map((item) => {
             const MainIcon = item.icon;
             const isMainActive = currentMainSlug === item.mainSlug;
@@ -246,7 +249,7 @@ export default function Sidebar({
 
             const mainLabel = lang === "vi" ? item.labelVi : item.labelEn;
 
-            if (isCollapsed) {
+            if (effectiveCollapsed) {
               const isFlyoutOpen = openFlyoutSlug === item.mainSlug;
               return (
                 <div key={item.mainSlug} className="relative group">
@@ -349,7 +352,7 @@ export default function Sidebar({
       </div>
 
       {/* Footer / Theme Toggle Section */}
-      {isCollapsed ? (
+      {effectiveCollapsed ? (
         <div className="p-3 border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-950/20 flex flex-col items-center justify-center">
           <button
             onClick={toggleTheme}
@@ -391,7 +394,7 @@ export default function Sidebar({
       )}
 
       {/* Flyout Submenu Overlay for Collapsed Mode */}
-      {isCollapsed && openFlyoutSlug && (() => {
+      {effectiveCollapsed && openFlyoutSlug && (() => {
         const activeFlyoutItem = MAIN_MENU_ITEMS.find((i) => i.mainSlug === openFlyoutSlug);
         if (!activeFlyoutItem) return null;
         const activeColor = getMainActiveStyles(activeFlyoutItem.mainSlug);

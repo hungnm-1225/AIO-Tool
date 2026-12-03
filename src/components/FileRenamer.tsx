@@ -528,7 +528,7 @@ export default function FileRenamer({ state, onChange, hideInnerHeader = false }
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
                       <span className="text-[10px] text-slate-400 block mb-1">{t("fileRenamer.startNumber")}</span>
                       <input

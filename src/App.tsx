@@ -236,31 +236,32 @@ function MainApp() {
   };
 
   return (
-    <div className="flex flex-col md:flex-row h-screen w-screen overflow-hidden font-sans bg-slate-50 text-slate-800 dark:bg-[#0B0F1A] dark:text-slate-300 transition-colors duration-200">
+    <div className="flex flex-col md:flex-row h-dvh w-screen overflow-hidden font-sans bg-slate-50 text-slate-800 dark:bg-[#0B0F1A] dark:text-slate-300 transition-colors duration-200">
       {/* Mobile Top Header Bar */}
-      <div className="flex md:hidden items-center justify-between px-4 py-3 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 shadow-xs z-20 flex-shrink-0">
+      <div className="flex md:hidden items-center justify-between px-3 py-2.5 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 shadow-xs z-20 flex-shrink-0">
         <button
           onClick={() => setIsMobileMenuOpen(true)}
-          className="p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+          className="p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
           title="Open Menu"
+          aria-label="Open Menu"
         >
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white">
-            <Sliders className="h-4 w-4" />
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="h-7 w-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white flex-shrink-0">
+            <Sliders className="h-3.5 w-3.5" />
           </div>
-          <span className="font-bold text-sm text-slate-800 dark:text-slate-100 font-sans tracking-tight">
-            Vibe Code Workstation
+          <span className="font-bold text-sm text-slate-800 dark:text-slate-100 font-sans tracking-tight truncate">
+            AIO Tool
           </span>
-          <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md font-bold">
+          <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md font-bold flex-shrink-0">
             v2.9.0
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-shrink-0">
           <button
             onClick={() => setLang(lang === "vi" ? "en" : "vi")}
-            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-xs font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
+            className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-xs font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
           >
             {lang === "vi" ? "🇻🇳" : "🇺🇸"}
           </button>
@@ -268,6 +269,7 @@ function MainApp() {
             onClick={toggleTheme}
             className="p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
             title="Toggle Theme"
+            aria-label="Toggle Theme"
           >
             {state.theme === "dark" ? (
               <Sun className="h-4.5 w-4.5 text-amber-400" />
@@ -286,7 +288,7 @@ function MainApp() {
         />
       )}
 
-      {/* Sidebar Navigation (Responsive: overlay on mobile, static on desktop) */}
+      {/* Sidebar Navigation (Responsive: full-width drawer on mobile, static on desktop) */}
       <div className={`fixed inset-y-0 left-0 z-40 md:relative md:translate-x-0 transform transition-transform duration-300 h-full ${
         isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"
       }`}>
@@ -295,6 +297,7 @@ function MainApp() {
           currentSubSlug={currentSubSlug}
           theme={state.theme}
           toggleTheme={toggleTheme}
+          isMobileDrawerOpen={isMobileMenuOpen}
           onCloseMobileDrawer={() => setIsMobileMenuOpen(false)}
         />
       </div>

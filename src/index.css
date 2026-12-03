@@ -24,6 +24,15 @@
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Hide scrollbar on horizontal mobile toolbars/tabs while preserving scroll */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -263,3 +272,14 @@ pre[class*="language-"] {
 .dark .markdown-preview th { background: rgba(148,163,184,.05); }
 
 .markdown-preview img { max-width: 100%; border-radius: .5rem; margin: .5em 0; }
+
+/* Mobile typography & wide table safety for Markdown Preview */
+@media (max-width: 640px) {
+  .markdown-preview { font-size: 14px; }
+  .markdown-preview h1 { font-size: 1.55em; }
+  .markdown-preview h2 { font-size: 1.3em; }
+  .markdown-preview h3 { font-size: 1.125em; }
+  .markdown-preview pre { padding: .75em; font-size: .8125rem; }
+  .markdown-preview table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .markdown-preview th, .markdown-preview td { white-space: nowrap; }
+}

@@ -32,6 +32,7 @@ import {
   FileText,
   RotateCcw,
   Loader2,
+  Columns,
 } from "lucide-react";
 
 const MD_STORAGE_KEY = "vibe_code_aio_markdown_state";
@@ -151,6 +152,7 @@ export default function MarkdownEditor() {
   const [fileName, setFileName] = useState(initialData.fileName);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"markdown" | "word" | "split">("markdown");
 
   const mdEditorRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -659,56 +661,56 @@ export default function MarkdownEditor() {
   const wordCounts = getCounts(previewText);
 
   // ─── Style constants ───
-  const tbBtn = "p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 cursor-pointer transition-colors";
+  const tbBtn = "p-2 md:p-1.5 flex-shrink-0 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 text-slate-600 dark:text-slate-400 cursor-pointer transition-colors";
   const tbSep = "h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 flex-shrink-0";
-  const subBtn = "px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-all";
+  const subBtn = "px-2.5 py-1.5 md:px-2 md:py-1 rounded-lg border border-slate-200/80 dark:border-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] md:text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-all flex-shrink-0";
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-[#0B0F1A]">
-      {/* ─── Header (đồng bộ design với các trang khác) ─── */}
-      <div className="flex-shrink-0 bg-white dark:bg-[#111827] px-6 py-4 border-b border-slate-200 dark:border-slate-800/80">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex-shrink-0 h-10 w-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md shadow-sky-600/20">
-              <BookOpen className="h-5 w-5" />
+      {/* ─── Header (gọn trên mobile, đồng bộ design trên desktop) ─── */}
+      <div className="flex-shrink-0 bg-white dark:bg-[#111827] px-3.5 py-2.5 md:px-6 md:py-4 border-b border-slate-200 dark:border-slate-800/80">
+        <div className="flex items-center justify-between gap-2 md:gap-4">
+          <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+            <div className="flex-shrink-0 h-8 w-8 md:h-10 md:w-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md shadow-sky-600/20">
+              <BookOpen className="h-4 w-4 md:h-5 md:w-5" />
             </div>
-            <div>
-              <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <span>{t("markdownEditor.title")}</span>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                {t("markdownEditor.title")}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
                 {t("markdownEditor.subtitle")}
               </p>
             </div>
           </div>
 
           {/* Phải: Reset Sample + Export dropdown + Clear */}
-          <div className="flex items-center gap-2 self-start md:self-center flex-wrap">
+          <div className="flex items-center gap-1.5 md:gap-2 flex-shrink-0">
             <button
               onClick={() => {
                 setMarkdown(DEFAULT_MARKDOWN);
                 setFileName("document.md");
                 toast.info(lang === "vi" ? "Đã tải lại văn bản mẫu!" : "Sample document loaded!");
               }}
-              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
+              className="p-2 md:px-3 md:py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
               title={t("markdownEditor.resetSample")}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t("markdownEditor.resetSample")}</span>
+              <span className="hidden lg:inline">{t("markdownEditor.resetSample")}</span>
             </button>
 
             <div className="relative" ref={exportMenuRef}>
               <button
                 onClick={() => setShowExportMenu(!showExportMenu)}
                 disabled={isExportingPdf}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-md shadow-indigo-600/20"
+                className="px-2.5 py-2 md:px-3.5 md:py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-md shadow-indigo-600/20"
               >
                 {isExportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                 <span>{t("markdownEditor.export")}</span>
                 <ChevronDown className={`h-3 w-3 transition-transform duration-200 ${showExportMenu ? "rotate-180" : ""}`} />
               </button>
               {showExportMenu && (
-                <div className="absolute right-0 top-full mt-1.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-20 min-w-[200px] overflow-hidden animate-fade-in">
+                <div className="absolute right-0 top-full mt-1.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 min-w-[190px] overflow-hidden animate-fade-in">
                   <button
                     onClick={() => { handleDownloadMd(); setShowExportMenu(false); }}
                     className="w-full px-4 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
@@ -736,22 +738,66 @@ export default function MarkdownEditor() {
 
             <button
               onClick={() => { setMarkdown(""); toast.success(lang === "vi" ? "Đã xóa nội dung!" : "Content cleared!"); }}
-              className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-900/50 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
+              className="p-2 md:px-3 md:py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-900/50 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
+              title={t("common.clear")}
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>{t("common.clear")}</span>
+              <span className="hidden sm:inline">{t("common.clear")}</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* ─── Editor Body — Split View ─── */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+      {/* ─── Mobile View Switcher (MD / Word / Split) — chỉ hiển thị trên < md ─── */}
+      <div className="flex md:hidden items-center gap-1 px-3 py-2 bg-slate-100/90 dark:bg-[#0d1117] border-b border-slate-200 dark:border-slate-800/80 flex-shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileTab("markdown")}
+          className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            mobileTab === "markdown"
+              ? "bg-white dark:bg-[#111827] text-indigo-600 dark:text-indigo-400 shadow-xs border border-slate-200/80 dark:border-slate-700"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <Edit3 className="h-3.5 w-3.5" />
+          <span>{t("markdownEditor.markdownSource")}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab("word")}
+          className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            mobileTab === "word"
+              ? "bg-white dark:bg-[#111827] text-emerald-600 dark:text-emerald-400 shadow-xs border border-slate-200/80 dark:border-slate-700"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <Eye className="h-3.5 w-3.5" />
+          <span>{t("markdownEditor.wordEditor")}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab("split")}
+          className={`py-1.5 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+            mobileTab === "split"
+              ? "bg-white dark:bg-[#111827] text-sky-600 dark:text-sky-400 shadow-xs border border-slate-200/80 dark:border-slate-700"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+          title={lang === "vi" ? "Chia đôi màn hình" : "Split view"}
+        >
+          <Columns className="h-3.5 w-3.5" />
+          <span className="hidden xs:inline">{lang === "vi" ? "Chia đôi" : "Split"}</span>
+        </button>
+      </div>
+
+      {/* ─── Editor Body — Responsive Tab/Split View ─── */}
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
 
         {/* ═══ Trái: Markdown Source Editor ═══ */}
         <div
           {...mdDropProps}
-          className={`flex-1 flex flex-col border-r border-slate-200 dark:border-slate-800/80 min-w-0 relative transition-colors ${
+          className={`${mobileTab === "word" ? "hidden md:flex" : "flex"} flex-1 flex-col md:border-r ${
+            mobileTab === "split" ? "border-b md:border-b-0" : ""
+          } border-slate-200 dark:border-slate-800/80 min-w-0 min-h-0 relative transition-colors ${
             isDraggingMd ? "ring-2 ring-inset ring-indigo-500 bg-indigo-50/30 dark:bg-indigo-950/20" : ""
           }`}
           onPointerEnter={() => { hoveredPanelRef.current = "editor"; }}
@@ -759,7 +805,7 @@ export default function MarkdownEditor() {
           onTouchStart={() => { hoveredPanelRef.current = "editor"; }}
         >
           {/* Sub-header: label + Upload .md + Copy */}
-          <div className="flex-shrink-0 px-4 py-2 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2">
+          <div className="flex-shrink-0 px-3 md:px-4 py-1.5 md:py-2 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Edit3 className="h-3.5 w-3.5 text-indigo-500 flex-shrink-0" />
               <span className="text-[11px] font-mono font-bold uppercase text-slate-500 dark:text-slate-400">
@@ -782,24 +828,24 @@ export default function MarkdownEditor() {
             </div>
           </div>
 
-          {/* Markdown toolbar — chèn cú pháp MD vào textarea */}
-          <div className="flex-shrink-0 px-3 py-1.5 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center gap-0.5 flex-wrap overflow-x-auto">
-            <button onClick={() => mdInsert("**", "**", lang === "vi" ? "chữ đậm" : "bold")} className={tbBtn} title="Bold **text**"><Bold className="h-3.5 w-3.5" /></button>
-            <button onClick={() => mdInsert("*", "*", lang === "vi" ? "chữ nghiêng" : "italic")} className={tbBtn} title="Italic *text*"><Italic className="h-3.5 w-3.5" /></button>
-            <button onClick={() => mdInsert("~~", "~~", lang === "vi" ? "gạch ngang" : "strikethrough")} className={tbBtn} title="Strikethrough ~~text~~"><Strikethrough className="h-3.5 w-3.5" /></button>
+          {/* Markdown toolbar — 1 hàng cuộn ngang mượt trên mobile, wrap trên desktop */}
+          <div className="flex-shrink-0 px-2.5 md:px-3 py-1 md:py-1.5 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap">
+            <button onClick={() => mdInsert("**", "**", lang === "vi" ? "chữ đậm" : "bold")} className={tbBtn} title="Bold **text**"><Bold className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => mdInsert("*", "*", lang === "vi" ? "chữ nghiêng" : "italic")} className={tbBtn} title="Italic *text*"><Italic className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => mdInsert("~~", "~~", lang === "vi" ? "gạch ngang" : "strikethrough")} className={tbBtn} title="Strikethrough ~~text~~"><Strikethrough className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
             <div className={tbSep} />
-            <button onClick={() => mdInsertLine("# ", "Heading 1")} className={tbBtn} title="# Heading 1"><Heading1 className="h-3.5 w-3.5" /></button>
-            <button onClick={() => mdInsertLine("## ", "Heading 2")} className={tbBtn} title="## Heading 2"><Heading2 className="h-3.5 w-3.5" /></button>
-            <button onClick={() => mdInsertLine("### ", "Heading 3")} className={tbBtn} title="### Heading 3"><Heading3 className="h-3.5 w-3.5" /></button>
+            <button onClick={() => mdInsertLine("# ", "Heading 1")} className={tbBtn} title="# Heading 1"><Heading1 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => mdInsertLine("## ", "Heading 2")} className={tbBtn} title="## Heading 2"><Heading2 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => mdInsertLine("### ", "Heading 3")} className={tbBtn} title="### Heading 3"><Heading3 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
             <div className={tbSep} />
-            <button onClick={() => mdInsertLine("- ", lang === "vi" ? "mục" : "item")} className={tbBtn} title="- Bullet list"><List className="h-3.5 w-3.5" /></button>
-            <button onClick={() => mdInsertLine("1. ", lang === "vi" ? "mục" : "item")} className={tbBtn} title="1. Numbered list"><ListOrdered className="h-3.5 w-3.5" /></button>
+            <button onClick={() => mdInsertLine("- ", lang === "vi" ? "mục" : "item")} className={tbBtn} title="- Bullet list"><List className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => mdInsertLine("1. ", lang === "vi" ? "mục" : "item")} className={tbBtn} title="1. Numbered list"><ListOrdered className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
             <div className={tbSep} />
-            <button onClick={() => mdInsert("`", "`", "code")} className={tbBtn} title="`inline code`"><Code2 className="h-3.5 w-3.5" /></button>
-            <button onClick={mdInsertLink} className={tbBtn} title="[text](url)"><Link className="h-3.5 w-3.5" /></button>
-            <button onClick={() => mdInsertLine("> ", lang === "vi" ? "trích dẫn" : "quote")} className={tbBtn} title="> Blockquote"><Quote className="h-3.5 w-3.5" /></button>
-            <button onClick={mdInsertTable} className={tbBtn} title="Insert table"><Table className="h-3.5 w-3.5" /></button>
-            <button onClick={mdInsertHr} className={tbBtn} title="--- Horizontal rule"><Minus className="h-3.5 w-3.5" /></button>
+            <button onClick={() => mdInsert("`", "`", "code")} className={tbBtn} title="`inline code`"><Code2 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={mdInsertLink} className={tbBtn} title="[text](url)"><Link className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => mdInsertLine("> ", lang === "vi" ? "trích dẫn" : "quote")} className={tbBtn} title="> Blockquote"><Quote className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={mdInsertTable} className={tbBtn} title="Insert table"><Table className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={mdInsertHr} className={tbBtn} title="--- Horizontal rule"><Minus className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
           </div>
 
           <textarea
@@ -807,13 +853,13 @@ export default function MarkdownEditor() {
             value={markdown}
             onChange={(e) => setMarkdown(e.target.value)}
             onScroll={handleEditorScroll}
-            className="flex-1 w-full p-4 bg-white dark:bg-[#0d1117] text-slate-800 dark:text-slate-200 font-mono text-sm leading-relaxed resize-none focus:outline-none"
+            className="flex-1 w-full p-3.5 md:p-4 bg-white dark:bg-[#0d1117] text-slate-800 dark:text-slate-200 font-mono text-base md:text-sm leading-relaxed resize-none focus:outline-none"
             placeholder={lang === "vi" ? "Nhập, dán hoặc kéo thả file .md tại đây..." : "Type, paste or drop a .md file here..."}
             spellCheck={false}
           />
 
           {/* Footer: bộ đếm Markdown */}
-          <div className="flex-shrink-0 px-4 py-1.5 bg-slate-50/80 dark:bg-[#0B0F1A]/60 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+          <div className="flex-shrink-0 px-3.5 md:px-4 py-1.5 bg-slate-50/80 dark:bg-[#0B0F1A]/60 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 font-mono">
             <span>{mdCounts.chars.toLocaleString()} {lang === "vi" ? "ký tự" : "chars"} · {mdCounts.words.toLocaleString()} {lang === "vi" ? "từ" : "words"}</span>
             <span>{mdCounts.lines.toLocaleString()} {lang === "vi" ? "dòng" : "lines"}</span>
           </div>
@@ -822,7 +868,7 @@ export default function MarkdownEditor() {
         {/* ═══ Phải: WYSIWYG / Word Editor ═══ */}
         <div
           {...docxDropProps}
-          className={`flex-1 flex flex-col min-w-0 relative transition-colors ${
+          className={`${mobileTab === "markdown" ? "hidden md:flex" : "flex"} flex-1 flex-col min-w-0 min-h-0 relative transition-colors ${
             isDraggingDocx ? "ring-2 ring-inset ring-emerald-500 bg-emerald-50/30 dark:bg-emerald-950/20" : ""
           }`}
           onPointerEnter={() => { hoveredPanelRef.current = "preview"; }}
@@ -830,7 +876,7 @@ export default function MarkdownEditor() {
           onTouchStart={() => { hoveredPanelRef.current = "preview"; }}
         >
           {/* Sub-header: label + Upload .docx + Copy */}
-          <div className="flex-shrink-0 px-4 py-2 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2">
+          <div className="flex-shrink-0 px-3 md:px-4 py-1.5 md:py-2 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Eye className="h-3.5 w-3.5 text-emerald-500" />
               <span className="text-[11px] font-mono font-bold uppercase text-slate-500 dark:text-slate-400">
@@ -850,23 +896,23 @@ export default function MarkdownEditor() {
             </div>
           </div>
 
-          {/* Toolbar */}
-          <div className="flex-shrink-0 px-3 py-1.5 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center gap-0.5 flex-wrap overflow-x-auto">
-            <button onClick={() => execFormat("bold")} className={tbBtn} title="Bold (Ctrl+B)"><Bold className="h-3.5 w-3.5" /></button>
-            <button onClick={() => execFormat("italic")} className={tbBtn} title="Italic (Ctrl+I)"><Italic className="h-3.5 w-3.5" /></button>
-            <button onClick={() => execFormat("strikeThrough")} className={tbBtn} title="Strikethrough"><Strikethrough className="h-3.5 w-3.5" /></button>
+          {/* Toolbar — 1 hàng cuộn ngang mượt trên mobile, wrap trên desktop */}
+          <div className="flex-shrink-0 px-2.5 md:px-3 py-1 md:py-1.5 bg-white dark:bg-[#111827] border-b border-slate-100 dark:border-slate-800/60 flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap">
+            <button onClick={() => execFormat("bold")} className={tbBtn} title="Bold (Ctrl+B)"><Bold className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => execFormat("italic")} className={tbBtn} title="Italic (Ctrl+I)"><Italic className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => execFormat("strikeThrough")} className={tbBtn} title="Strikethrough"><Strikethrough className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
             <div className={tbSep} />
-            <button onClick={() => execFormat("formatBlock", "h1")} className={tbBtn} title="Heading 1"><Heading1 className="h-3.5 w-3.5" /></button>
-            <button onClick={() => execFormat("formatBlock", "h2")} className={tbBtn} title="Heading 2"><Heading2 className="h-3.5 w-3.5" /></button>
-            <button onClick={() => execFormat("formatBlock", "h3")} className={tbBtn} title="Heading 3"><Heading3 className="h-3.5 w-3.5" /></button>
+            <button onClick={() => execFormat("formatBlock", "h1")} className={tbBtn} title="Heading 1"><Heading1 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => execFormat("formatBlock", "h2")} className={tbBtn} title="Heading 2"><Heading2 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => execFormat("formatBlock", "h3")} className={tbBtn} title="Heading 3"><Heading3 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
             <div className={tbSep} />
-            <button onClick={() => execFormat("insertUnorderedList")} className={tbBtn} title="Bullet List"><List className="h-3.5 w-3.5" /></button>
-            <button onClick={() => execFormat("insertOrderedList")} className={tbBtn} title="Numbered List"><ListOrdered className="h-3.5 w-3.5" /></button>
+            <button onClick={() => execFormat("insertUnorderedList")} className={tbBtn} title="Bullet List"><List className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => execFormat("insertOrderedList")} className={tbBtn} title="Numbered List"><ListOrdered className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
             <div className={tbSep} />
-            <button onClick={insertCode} className={tbBtn} title="Inline Code"><Code2 className="h-3.5 w-3.5" /></button>
-            <button onClick={insertLink} className={tbBtn} title="Insert Link"><Link className="h-3.5 w-3.5" /></button>
-            <button onClick={() => execFormat("formatBlock", "blockquote")} className={tbBtn} title="Blockquote"><Quote className="h-3.5 w-3.5" /></button>
-            <button onClick={() => execFormat("insertHorizontalRule")} className={tbBtn} title="Horizontal Rule"><Minus className="h-3.5 w-3.5" /></button>
+            <button onClick={insertCode} className={tbBtn} title="Inline Code"><Code2 className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={insertLink} className={tbBtn} title="Insert Link"><Link className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => execFormat("formatBlock", "blockquote")} className={tbBtn} title="Blockquote"><Quote className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
+            <button onClick={() => execFormat("insertHorizontalRule")} className={tbBtn} title="Horizontal Rule"><Minus className="h-4 w-4 md:h-3.5 md:w-3.5" /></button>
           </div>
 
           {/* WYSIWYG Content Area */}
@@ -880,13 +926,13 @@ export default function MarkdownEditor() {
               contentEditable
               onInput={syncFromPreview}
               onClick={handlePreviewClick}
-              className="markdown-preview outline-none min-h-full p-6 text-slate-800 dark:text-slate-200 text-[15px] leading-relaxed"
+              className="markdown-preview outline-none min-h-full p-4 md:p-6 text-slate-800 dark:text-slate-200 text-[15px] leading-relaxed"
               suppressContentEditableWarning
             />
           </div>
 
           {/* Footer: bộ đếm Word + hint Ctrl+Click */}
-          <div className="flex-shrink-0 px-4 py-1.5 bg-slate-50/80 dark:bg-[#0B0F1A]/60 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+          <div className="flex-shrink-0 px-3.5 md:px-4 py-1.5 bg-slate-50/80 dark:bg-[#0B0F1A]/60 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 font-mono">
             <span>{wordCounts.chars.toLocaleString()} {lang === "vi" ? "ký tự" : "chars"} · {wordCounts.words.toLocaleString()} {lang === "vi" ? "từ" : "words"}</span>
             <span className="text-[9px] text-slate-400/70 dark:text-slate-500/70 hidden md:inline">
               {t("markdownEditor.ctrlClickHint")}

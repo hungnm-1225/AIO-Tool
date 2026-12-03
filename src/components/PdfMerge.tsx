@@ -245,16 +245,16 @@ export default function PdfMerge() {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-[#0B0F1A]" id="pdf-merge-container">
       {/* Upper Action Bar / Header */}
-      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex-shrink-0 h-10 w-10 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-md shadow-purple-600/20">
-            <FileStack className="h-5 w-5" />
+      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-4 py-3 md:px-6 md:py-4 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4 flex-shrink-0">
+        <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+          <div className="flex-shrink-0 h-8 w-8 md:h-10 md:w-10 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-md shadow-purple-600/20">
+            <FileStack className="h-4 w-4 md:h-5 md:w-5" />
           </div>
-          <div>
-            <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <span>{lang === "vi" ? "Ghép File PDF" : "Merge PDF Files"}</span>
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+              {lang === "vi" ? "Ghép File PDF" : "Merge PDF Files"}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2 md:line-clamp-none">
               {lang === "vi" 
                 ? "Ghép nhiều file PDF thành 1 tệp duy nhất. Xem trước, xoá trang lẻ, xoay chiều, và kéo thả sắp xếp lại thứ tự trước khi ghép."
                 : "Merge multiple PDF files into one. Preview, delete unwanted pages, rotate, and drag & drop to reorder before export."}
@@ -264,7 +264,7 @@ export default function PdfMerge() {
       </div>
 
       {/* Main Body Content Scrollable Area */}
-      <div className="flex-1 overflow-y-auto p-6 max-w-5xl w-full mx-auto">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 max-w-5xl w-full mx-auto">
 
       {pages.length === 0 ? (
         <div className="w-full">

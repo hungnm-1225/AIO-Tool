@@ -529,16 +529,16 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-[#0B0F1A]">
 
       {/* Sub Navigation Bar */}
-      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex-shrink-0 h-10 w-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md shadow-sky-600/20">
-            <SubIcon className="h-5 w-5" />
+      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-4 py-3 md:px-6 md:py-4 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4 flex-shrink-0">
+        <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+          <div className="flex-shrink-0 h-8 w-8 md:h-10 md:w-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md shadow-sky-600/20">
+            <SubIcon className="h-4 w-4 md:h-5 md:w-5" />
           </div>
-          <div>
-            <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <span>{subTitle}</span>
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+              {subTitle}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2 md:line-clamp-none">
               {subDesc}
             </p>
           </div>
@@ -546,7 +546,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
       </div>
 
       {/* Scrollable Content Body */}
-      <div className="flex-1 overflow-auto p-6 space-y-6">
+      <div className="flex-1 overflow-auto p-3.5 sm:p-5 md:p-6 space-y-4 md:space-y-6">
 
       {/* SUB-TAB 1: BEAUTIFIER / MINIFIER */}
       {activeSubTab === "format" && (
@@ -605,7 +605,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
             value={state.formatInput ?? ""}
             onChange={(val) => onChange({ formatInput: val })}
             language={state.activeFormatType}
-            height="h-[500px]"
+            height="h-[380px] sm:h-[460px] md:h-[500px]"
             title={`Workspace Editor (${state.activeFormatType.toUpperCase()})`}
             showDownload={true}
             showCopy={true}
@@ -623,7 +623,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
           {/* Inputs Section - Left */}
           <div className="xl:col-span-4 flex flex-col gap-6">
             {/* Merged Raw JSON and CSV Inputs Stack Card */}
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col h-[580px]">
+            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col h-[380px] sm:h-[480px] xl:h-[580px]">
               {/* Tab Selector Headers */}
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/60 bg-slate-50/50 dark:bg-[#0B0F1A]/50 rounded-t-2xl px-2">
                 <div className="flex gap-1 pt-2">
@@ -776,7 +776,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
           </div>
 
           {/* Visual Table Grid Section - Right */}
-          <div className={isGridFullscreen ? "fixed inset-0 z-50 bg-white dark:bg-[#111827] p-6 flex flex-col overflow-hidden shadow-2xl" : "xl:col-span-8 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col min-h-[580px]"}>
+          <div className={isGridFullscreen ? "fixed inset-0 z-50 bg-white dark:bg-[#111827] p-3 sm:p-6 flex flex-col overflow-hidden shadow-2xl" : "xl:col-span-8 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col min-h-[420px] md:min-h-[580px]"}>
             <div className="p-4 border-b border-slate-100 dark:border-slate-800/60 flex flex-wrap items-center justify-between gap-4 bg-slate-50/50 dark:bg-[#0B0F1A]/50 rounded-t-2xl">
               <div className="flex items-center gap-3">
                 <span className="text-xs font-mono font-bold uppercase text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
@@ -1260,8 +1260,8 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
           </div>
 
           {/* Iframe Preview Container - Bottom (Doubled Width!) */}
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col h-[580px] overflow-hidden">
-            <div className="p-4 border-b border-slate-100 dark:border-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50 dark:bg-[#0B0F1A]/50">
+          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col h-[420px] sm:h-[500px] md:h-[580px] overflow-hidden">
+            <div className="p-3 sm:p-4 border-b border-slate-100 dark:border-slate-800/60 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 bg-slate-50/50 dark:bg-[#0B0F1A]/50">
               <span className="text-xs font-mono font-bold uppercase text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                 <Play className="h-3.5 w-3.5" /> Interactive Sandbox Preview
               </span>
@@ -1278,7 +1278,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
                   }`}
                 >
                   <Monitor className="h-3.5 w-3.5" />
-                  <span>Desktop</span>
+                  <span className="hidden sm:inline">Desktop</span>
                 </button>
                 <button
                   onClick={() => setViewportMode("tablet")}
@@ -1290,7 +1290,7 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
                   }`}
                 >
                   <Tablet className="h-3.5 w-3.5" />
-                  <span>Tablet</span>
+                  <span className="hidden sm:inline">Tablet</span>
                 </button>
                 <button
                   onClick={() => setViewportMode("mobile")}
@@ -1302,11 +1302,11 @@ export default function DataConverterHtml({ state, onChange, subSlug = "dinh-dan
                   }`}
                 >
                   <Smartphone className="h-3.5 w-3.5" />
-                  <span>Mobile</span>
+                  <span className="hidden sm:inline">Mobile</span>
                 </button>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
                 <button
                   onClick={handleDownloadZip}
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"

@@ -13,13 +13,17 @@ import {
 } from "../utils/qrPayload";
 import {
   DEFAULT_QR_STYLE,
+  QR_LOGO_PRESETS,
   QR_PRESETS,
   QrCornerDotStyle,
   QrCornerSquareStyle,
   QrDotStyle,
   QrEccLevel,
+  QrFontFamily,
   QrFrameStyle,
   QrStyleConfig,
+  QrTextAlign,
+  QrTextPosition,
   renderQrToCanvas,
   renderQrToSvg,
 } from "../utils/qrRenderer";
@@ -51,6 +55,9 @@ import {
   ExternalLink,
   RotateCcw,
   History,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 } from "lucide-react";
 
 const INITIAL_INPUT: QrPayloadInput = {
@@ -1100,6 +1107,36 @@ export default function QrCodeStudio() {
                 {/* Logo */}
                 {designTab === "logo" && (
                   <div className="space-y-4">
+                    {/* Built-in Vector Icon Presets */}
+                    <div>
+                      <label className={labelCls}>
+                        {isVi ? "Chọn nhanh icon có sẵn (Vector)" : "Quick Built-in Vector Icons"}
+                      </label>
+                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                        {QR_LOGO_PRESETS.map((preset) => {
+                          const active = style.logoDataUrl === preset.dataUrl;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => updateStyle({ logoDataUrl: preset.dataUrl, ecc: "H" })}
+                              title={isVi ? preset.labelVi : preset.labelEn}
+                              className={`p-1.5 rounded-xl border flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                                active
+                                  ? "border-sky-500 bg-sky-50 dark:bg-sky-950/50 ring-2 ring-sky-500/30"
+                                  : "border-slate-200 dark:border-slate-800 hover:border-sky-400"
+                              }`}
+                            >
+                              <img src={preset.dataUrl} alt={preset.labelEn} className="h-7 w-7 rounded-md" />
+                              <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 truncate max-w-full">
+                                {isVi ? preset.labelVi : preset.labelEn}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-3">
                       <input
                         ref={logoInputRef}
@@ -1114,7 +1151,7 @@ export default function QrCodeStudio() {
                         className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <Upload className="h-3.5 w-3.5" />
-                        <span>{isVi ? "Tải ảnh Logo lên" : "Upload Logo Image"}</span>
+                        <span>{isVi ? "Tải ảnh Logo riêng" : "Upload Custom Logo"}</span>
                       </button>
                       {style.logoDataUrl && (
                         <button
@@ -1169,49 +1206,255 @@ export default function QrCodeStudio() {
                   </div>
                 )}
 
-                {/* Frame */}
+                {/* Frame & Text Position (me-qr.com style) */}
                 {designTab === "frame" && (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                      {(
-                        [
-                          ["none", "Không khung", "None"],
-                          ["bottom-label", "Nhãn dưới", "Bottom"],
-                          ["top-label", "Nhãn trên", "Top"],
-                          ["card-bottom", "Thẻ viền", "Card"],
-                          ["scan-badge", "Huy hiệu", "Badge"],
-                        ] as Array<[QrFrameStyle, string, string]>
-                      ).map(([id, vi, en]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => updateStyle({ frameStyle: id })}
-                          className={`px-2 py-2 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                            style.frameStyle === id
-                              ? "bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500 text-indigo-700 dark:text-indigo-300"
-                              : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
-                          }`}
-                        >
-                          {isVi ? vi : en}
-                        </button>
-                      ))}
+                    {/* 10 Visual Frame Cards */}
+                    <div>
+                      <label className={labelCls}>
+                        {isVi ? "Chọn kiểu Khung (10 mẫu)" : "Select Frame Style (10 designs)"}
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {(
+                          [
+                            ["none", "Không khung", "None", "M8 8h24v24H8z"],
+                            ["speech-bubble", "Bong bóng", "Bubble", "M8 5h24v22H8z M8 31h24v7H8z M18 31l2-3 2 3z"],
+                            ["bottom-label", "Khung dưới", "Bottom", "M6 4h28v34H6z M10 8h20v20H10z"],
+                            ["top-label", "Khung trên", "Top", "M6 4h28v34H6z M10 14h20v20H10z"],
+                            ["card-bottom", "Thẻ viền", "Card", "M6 4h28v34H6z M6 29h28v9H6z"],
+                            ["ribbon-banner", "Ruy-băng", "Ribbon", "M10 5h20v20H10z M4 29h32l-3 4 3 4H4l3-4z"],
+                            ["corner-brackets", "Góc ngắm", "Brackets", "M8 13V7h6 M26 7h6v6 M32 23v6h-6 M14 29H8v-6"],
+                            ["polaroid", "Polaroid", "Polaroid", "M7 4h26v34H7z M11 8h18v18H11z"],
+                            ["pill-callout", "Nút Pill", "Pill", "M6 4h28v34H6z M11 30h18a3 3 0 0 1 0 6H11a3 3 0 0 1 0-6z"],
+                            ["phone-mockup", "Điện thoại", "Phone", "M9 3h22a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z M16 6h8"],
+                          ] as Array<[QrFrameStyle, string, string, string]>
+                        ).map(([id, vi, en, iconPath]) => {
+                          const active = style.frameStyle === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                const patch: Partial<QrStyleConfig> = { frameStyle: id };
+                                if (id === "top-label") patch.frameTextPosition = "top";
+                                else if (id === "bottom-label") patch.frameTextPosition = "bottom";
+                                else if (id === "polaroid" || id === "corner-brackets") {
+                                  if (style.frameTextColor === "#ffffff" && !style.transparentBg && style.bgColor === "#ffffff") {
+                                    patch.frameTextColor = "#0f172a";
+                                  }
+                                }
+                                updateStyle(patch);
+                              }}
+                              className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
+                                active
+                                  ? "bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500 text-indigo-700 dark:text-indigo-300 ring-2 ring-indigo-500/20"
+                                  : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300"
+                              }`}
+                            >
+                              <svg viewBox="0 0 40 42" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d={iconPath} strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                              <span className="text-[10px] font-bold leading-tight text-center">
+                                {isVi ? vi : en}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    {style.frameStyle !== "none" && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {/* Text Content & Position Controls */}
+                    <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-[#0B0F1A]/70 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className={labelCls}>{isVi ? "Chữ trên khung" : "Frame Label"}</label>
+                          <label className={labelCls}>{isVi ? "Chữ chính (Call-to-Action)" : "Main Text"}</label>
                           <input
                             type="text"
                             value={style.frameText}
                             onChange={(e) => updateStyle({ frameText: e.target.value })}
                             placeholder="SCAN ME"
-                            maxLength={28}
+                            maxLength={32}
                             className={inputCls}
                           />
                         </div>
                         <div>
-                          <label className={labelCls}>{isVi ? "Màu khung" : "Frame Color"}</label>
+                          <label className={labelCls}>{isVi ? "Chữ phụ (tùy chọn)" : "Subtitle (optional)"}</label>
+                          <input
+                            type="text"
+                            value={style.frameSubtext}
+                            onChange={(e) => updateStyle({ frameSubtext: e.target.value })}
+                            placeholder={isVi ? "VD: Mở camera để quét..." : "e.g. Open camera to scan..."}
+                            maxLength={36}
+                            className={inputCls}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Text Position + Alignment */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className={labelCls}>{isVi ? "Vị trí chữ trên ảnh QR" : "Text Position"}</label>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                ["top", "Phía trên", "Top"],
+                                ["bottom", "Phía dưới", "Bottom"],
+                                ["center", "Giữa mã QR", "Center"],
+                              ] as Array<[QrTextPosition, string, string]>
+                            ).map(([pos, vi, en]) => (
+                              <button
+                                key={pos}
+                                type="button"
+                                onClick={() =>
+                                  updateStyle({
+                                    frameTextPosition: pos,
+                                    ...(pos === "center" ? { ecc: "H" } : {}),
+                                    ...(style.frameStyle === "top-label" && pos === "bottom"
+                                      ? { frameStyle: "bottom-label" }
+                                      : {}),
+                                  })
+                                }
+                                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                                  style.frameTextPosition === pos
+                                    ? "bg-indigo-600 text-white border-indigo-600"
+                                    : "bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                                }`}
+                              >
+                                {isVi ? vi : en}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className={labelCls}>{isVi ? "Căn lề & Kiểu chữ" : "Alignment & Weight"}</label>
+                          <div className="flex items-center gap-1.5">
+                            {(
+                              [
+                                ["left", AlignLeft],
+                                ["center", AlignCenter],
+                                ["right", AlignRight],
+                              ] as Array<[QrTextAlign, any]>
+                            ).map(([al, Icon]) => (
+                              <button
+                                key={al}
+                                type="button"
+                                onClick={() => updateStyle({ frameTextAlign: al })}
+                                className={`flex-1 py-1.5 rounded-lg border flex items-center justify-center cursor-pointer ${
+                                  style.frameTextAlign === al
+                                    ? "bg-indigo-600 text-white border-indigo-600"
+                                    : "bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                                }`}
+                              >
+                                <Icon className="h-3.5 w-3.5" />
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => updateStyle({ frameTextBold: !style.frameTextBold })}
+                              className={`px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer ${
+                                style.frameTextBold
+                                  ? "bg-indigo-600 text-white border-indigo-600"
+                                  : "bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                              }`}
+                              title={isVi ? "In đậm" : "Bold"}
+                            >
+                              B
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Font Family + Font Size */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className={labelCls}>{isVi ? "Phông chữ" : "Font Family"}</label>
+                          <select
+                            value={style.frameFontFamily}
+                            onChange={(e) => updateStyle({ frameFontFamily: e.target.value as QrFontFamily })}
+                            className={inputCls}
+                          >
+                            <option value="sans">Modern Sans (Inter)</option>
+                            <option value="rounded">Rounded Friendly</option>
+                            <option value="serif">Classic Serif (Georgia)</option>
+                            <option value="mono">Monospace (Code)</option>
+                            <option value="display">Bold Display (Impact)</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className={labelCls}>
+                            {isVi
+                              ? `Cỡ chữ: ${Math.round(style.frameTextSize * 100)}%`
+                              : `Font Scale: ${Math.round(style.frameTextSize * 100)}%`}
+                          </label>
+                          <input
+                            type="range"
+                            min={75}
+                            max={135}
+                            value={Math.round(style.frameTextSize * 100)}
+                            onChange={(e) => updateStyle({ frameTextSize: Number(e.target.value) / 100 })}
+                            className="w-full accent-indigo-600 mt-1.5"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Fine Position X/Y Offsets */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <label className={labelCls}>
+                              {isVi ? `Dịch ngang (X): ${style.frameTextOffsetX}` : `Offset X: ${style.frameTextOffsetX}`}
+                            </label>
+                            {style.frameTextOffsetX !== 0 && (
+                              <button
+                                type="button"
+                                onClick={() => updateStyle({ frameTextOffsetX: 0 })}
+                                className="text-[10px] text-sky-600 hover:underline cursor-pointer"
+                              >
+                                0
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="range"
+                            min={-25}
+                            max={25}
+                            value={style.frameTextOffsetX}
+                            onChange={(e) => updateStyle({ frameTextOffsetX: Number(e.target.value) })}
+                            className="w-full accent-sky-600"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <label className={labelCls}>
+                              {isVi ? `Dịch dọc (Y): ${style.frameTextOffsetY}` : `Offset Y: ${style.frameTextOffsetY}`}
+                            </label>
+                            {style.frameTextOffsetY !== 0 && (
+                              <button
+                                type="button"
+                                onClick={() => updateStyle({ frameTextOffsetY: 0 })}
+                                className="text-[10px] text-sky-600 hover:underline cursor-pointer"
+                              >
+                                0
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="range"
+                            min={-25}
+                            max={25}
+                            value={style.frameTextOffsetY}
+                            onChange={(e) => updateStyle({ frameTextOffsetY: Number(e.target.value) })}
+                            className="w-full accent-sky-600"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Frame & Text Colors */}
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className={labelCls}>{isVi ? "Màu khung / nhãn" : "Frame / Badge Color"}</label>
                           <div className="flex items-center gap-2">
                             <input
                               type="color"
@@ -1245,7 +1488,7 @@ export default function QrCodeStudio() {
                           </div>
                         </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
 

@@ -12,6 +12,7 @@ import {
   extractOcrLinesFromBlocks,
   filterOcrLines,
   normalizeOcrCodeConfusions,
+  prepareImageForGemini,
   prepareImageForOcr,
 } from "../utils/ocrProcessor";
 import {
@@ -63,6 +64,7 @@ export default function ImageToText() {
   const [statusText, setStatusText] = useState("");
   const [extractedText, setExtractedText] = useState("");
   const [confidence, setConfidence] = useState<number | null>(null);
+  const [usedEngine, setUsedEngine] = useState<"gemini" | "tesseract" | null>(null);
   const [copied, setCopied] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -77,35 +79,81 @@ export default function ImageToText() {
   const executeOcr = useCallback(
     async (targetFile: File, targetLang: string, targetCrop: CropRect | null) => {
       const currentRun = ++runIdRef.current;
+      const validCrop =
+        targetCrop && targetCrop.w >= 0.03 && targetCrop.h >= 0.03 ? targetCrop : null;
+
       setIsRecognizing(true);
-      setProgress(5);
-      setStatusText(isVi ? "Đang xử lý tối ưu ảnh..." : "Optimizing image...");
+      setProgress(15);
+      setUsedEngine(null);
+      setStatusText(isVi ? "Đang nhận diện bằng Gemini Vision AI..." : "Recognizing with Gemini Vision AI...");
+
+      // 1. Primary Engine: Gemini Vision via /api/ocr (fast, ~99% accuracy, 0 KB client model)
+      try {
+        const { imageBase64, mimeType } = await prepareImageForGemini(targetFile, validCrop);
+        if (runIdRef.current !== currentRun) return;
+        setProgress(45);
+
+        const resp = await fetch("/api/ocr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageBase64, mimeType, language: targetLang }),
+        });
+
+        if (resp.ok) {
+          const data: { text?: string; engine?: string } = await resp.json();
+          if (runIdRef.current !== currentRun) return;
+          const aiText = (data.text || "").trim();
+          setExtractedText(aiText);
+          setConfidence(null);
+          setUsedEngine("gemini");
+          setProgress(100);
+          setIsRecognizing(false);
+          if (aiText) {
+            toast.success(isVi ? "Đã nhận diện văn bản thành công!" : "Text extracted successfully!");
+          } else {
+            toast.info(isVi ? "Không phát hiện thấy chữ trong ảnh này." : "No text detected in this image.");
+          }
+          return;
+        }
+      } catch {
+        // Network offline or API unavailable -> fall through seamlessly to local Tesseract
+      }
+
+      if (runIdRef.current !== currentRun) return;
+
+      // 2. Automatic Offline Fallback: Local Tesseract.js
+      setProgress(10);
+      setStatusText(
+        isVi
+          ? "Chuyển sang chế độ OCR offline (Tesseract)..."
+          : "Falling back to offline OCR (Tesseract)..."
+      );
 
       let worker: any = null;
       try {
         const prepared = await prepareImageForOcr(targetFile, {
-          crop: targetCrop && targetCrop.w >= 0.03 && targetCrop.h >= 0.03 ? targetCrop : null,
+          crop: validCrop,
           enhanceContrast: false,
           autoInvertDark: true,
         });
         if (runIdRef.current !== currentRun) return;
 
-        setStatusText(isVi ? "Đang khởi tạo bộ nhận diện OCR..." : "Initializing OCR engine...");
+        setStatusText(isVi ? "Đang khởi tạo bộ nhận diện OCR offline..." : "Initializing offline OCR...");
 
         const Tesseract = await import("tesseract.js");
         worker = await Tesseract.createWorker(targetLang, Tesseract.OEM.LSTM_ONLY, {
           logger: (m: { status?: string; progress?: number }) => {
             if (runIdRef.current !== currentRun) return;
             if (typeof m.progress === "number") {
-              setProgress(Math.max(5, Math.round(m.progress * 100)));
+              setProgress(Math.max(10, Math.round(m.progress * 100)));
             }
             if (m.status) {
               const labelMap: Record<string, [string, string]> = {
-                "loading tesseract core": ["Đang tải nhân OCR...", "Loading OCR core..."],
+                "loading tesseract core": ["Đang tải nhân OCR offline...", "Loading offline OCR core..."],
                 "initializing tesseract": ["Đang khởi tạo...", "Initializing..."],
                 "loading language traineddata": ["Đang tải dữ liệu ngôn ngữ...", "Loading language data..."],
                 "initializing api": ["Đang chuẩn bị bộ phân tích...", "Preparing recognizer..."],
-                "recognizing text": ["Đang nhận diện chữ trong ảnh...", "Recognizing text..."],
+                "recognizing text": ["Đang nhận diện chữ (offline)...", "Recognizing text (offline)..."],
               };
               const mapped = labelMap[m.status];
               setStatusText(mapped ? (isVi ? mapped[0] : mapped[1]) : m.status);
@@ -139,10 +187,11 @@ export default function ImageToText() {
 
         setExtractedText(finalText);
         setConfidence(finalConf);
+        setUsedEngine("tesseract");
         setProgress(100);
 
         if (finalText) {
-          toast.success(isVi ? "Đã nhận diện văn bản thành công!" : "Text extracted successfully!");
+          toast.success(isVi ? "Đã nhận diện văn bản (chế độ Offline)!" : "Text extracted (Offline mode)!");
         } else {
           toast.info(
             isVi
@@ -558,9 +607,14 @@ export default function ImageToText() {
                 <span className="text-xs font-mono font-bold uppercase text-teal-600 dark:text-teal-400">
                   {isVi ? "Văn bản nhận diện được" : "Extracted Text"}
                 </span>
-                {confidence !== null && (
+                {usedEngine === "gemini" && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono font-bold">
+                    Gemini Vision AI
+                  </span>
+                )}
+                {usedEngine === "tesseract" && confidence !== null && (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-bold">
-                    {isVi ? `Độ tin cậy: ${confidence}%` : `Confidence: ${confidence}%`}
+                    {isVi ? `Offline OCR: ${confidence}%` : `Offline OCR: ${confidence}%`}
                   </span>
                 )}
               </div>

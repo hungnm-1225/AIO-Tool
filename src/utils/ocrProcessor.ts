@@ -378,3 +378,52 @@ export function normalizeOcrCodeConfusions(text: string, detectedQrText?: string
 
   return out;
 }
+
+/**
+ * Prepares a compact, crisp JPEG base64 payload (<= 1800px) for fast Gemini Vision OCR
+ * while staying comfortably under Vercel's 4.5MB serverless body limit.
+ */
+export async function prepareImageForGemini(
+  file: File,
+  crop?: CropRect | null
+): Promise<{ imageBase64: string; mimeType: string }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("Cannot decode image"));
+      i.src = url;
+    });
+
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+    const sx = crop ? Math.round(crop.x * natW) : 0;
+    const sy = crop ? Math.round(crop.y * natH) : 0;
+    const sw = crop ? Math.max(8, Math.round(crop.w * natW)) : natW;
+    const sh = crop ? Math.max(8, Math.round(crop.h * natH)) : natH;
+
+    const maxDim = 1800;
+    const scale = Math.min(1, maxDim / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context error");
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    const base64 = dataUrl.replace(/^data:image\/jpeg;base64,/, "");
+    return { imageBase64: base64, mimeType: "image/jpeg" };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

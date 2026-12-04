@@ -20,6 +20,8 @@ const PdfEdit = lazy(() => import("./components/PdfEdit"));
 const FileManagerSuite = lazy(() => import("./components/FileManagerSuite"));
 const MarkdownEditor = lazy(() => import("./components/MarkdownEditor"));
 const QrCodeStudio = lazy(() => import("./components/QrCodeStudio"));
+const ImageToText = lazy(() => import("./components/ImageToText"));
+const BackgroundRemover = lazy(() => import("./components/BackgroundRemover"));
 
 const STORAGE_KEY = "vibe_code_aio_state";
 
@@ -312,25 +314,32 @@ function MainApp() {
         >
           <Suspense fallback={<ModuleLoadingFallback lang={lang} />}>
             {state.activeModule === ActiveModule.TEXT_SUITE && (
-              <TextAndCompareSuite
-                textState={state.textUtils}
-                onTextChange={(subState) => handleModuleStateChange("textUtils", subState)}
-                compareState={state.compareMerge}
-                onCompareChange={(subState) => handleModuleStateChange("compareMerge", subState)}
+              currentSubSlug === "markdown-editor" ? (
+                <MarkdownEditor />
+              ) : (
+                <TextAndCompareSuite
+                  textState={state.textUtils}
+                  onTextChange={(subState) => handleModuleStateChange("textUtils", subState)}
+                  compareState={state.compareMerge}
+                  onCompareChange={(subState) => handleModuleStateChange("compareMerge", subState)}
+                  subSlug={currentSubSlug}
+                />
+              )
+            )}
+            {state.activeModule === ActiveModule.DATA_CONVERTER && (
+              <DataConverterHtml
+                state={state.dataConverter}
+                onChange={(subState) => handleModuleStateChange("dataConverter", subState)}
                 subSlug={currentSubSlug}
               />
             )}
-            {state.activeModule === ActiveModule.DATA_CONVERTER && (
-              currentSubSlug === "markdown-editor" ? (
-                <MarkdownEditor />
-              ) : currentSubSlug === "qr-studio" ? (
-                <QrCodeStudio />
+            {state.activeModule === ActiveModule.UTILITIES && (
+              currentSubSlug === "image-to-text" ? (
+                <ImageToText />
+              ) : currentSubSlug === "remove-background" ? (
+                <BackgroundRemover />
               ) : (
-                <DataConverterHtml
-                  state={state.dataConverter}
-                  onChange={(subState) => handleModuleStateChange("dataConverter", subState)}
-                  subSlug={currentSubSlug}
-                />
+                <QrCodeStudio />
               )
             )}
             {state.activeModule === ActiveModule.EXCEL_SUITE && (

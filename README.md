@@ -423,11 +423,10 @@ Hệ thống hỗ trợ truy cập trực tiếp qua các URL phân cấp chuẩ
 | `/text-suite` | `diff-checker` | So Sánh Văn Bản & Mã / Diff Checker | `CompareMerge.tsx` |
 | `/text-suite` | `column-joiner` | Ghép Cột Văn Bản / Column Joiner | `CompareMerge.tsx` |
 | `/text-suite` | `auto-increasement-generator` | Tạo Dãy Số Tự Tăng / Auto Inc Generator | `CompareMerge.tsx` |
+| `/text-suite` | `markdown-editor` | Soạn Thảo Markdown / Markdown Editor (MD ↔ Word, xuất `.md`/`.doc`/`.pdf`) | `MarkdownEditor.tsx` |
 | `/web-data-html` | `format-json-csv` | Định Dạng JSON & CSV / Format JSON & CSV | `DataConverterHtml.tsx` |
 | `/web-data-html` | `json-grid-viewer` | Xem Lưới JSON / JSON Grid Viewer | `DataConverterHtml.tsx` |
 | `/web-data-html` | `live-html-runner` | Trình Chạy Live HTML / Live HTML Runner | `DataConverterHtml.tsx` |
-| `/web-data-html` | `markdown-editor` | Soạn Thảo Markdown / Markdown Editor (MD ↔ Word, xuất `.md`/`.doc`/`.pdf`) | `MarkdownEditor.tsx` |
-| `/web-data-html` | `qr-studio` | Tạo & Quét Mã QR / QR Code Studio (tùy biến kiểu chấm/góc/gradient/logo/khung, VietQR, Camera/Ảnh) | `QrCodeStudio.tsx` |
 | `/excel-suite` | `merge-table` | Gộp Bảng Dữ Liệu / Merge Table (Common & Key) | `MergeTable.tsx` |
 | `/excel-suite` | `split-by-column` | Tách File Theo Cột / Split by Column | `ExcelSplitByColumn.tsx` |
 | `/pdf-suite` | `create-pdf-from-images` | Chuyển Ảnh Sang PDF / Create PDF from Images | `DocScannerPdf.tsx` |
@@ -437,6 +436,9 @@ Hệ thống hỗ trợ truy cập trực tiếp qua các URL phân cấp chuẩ
 | `/file-manager` | `batch-file-renamer` | Đổi Tên Hàng Loạt / Batch File Renamer | `FileRenamer.tsx` |
 | `/file-manager` | `metadata-timestamp-editor` | Sửa Lịch Sử File / Metadata Timestamp Editor | `FileMetadataEditor.tsx` |
 | `/file-manager` | `universal-file-converter` | Chuyển Định Dạng Đa Năng / Universal Converter | `FileConverter.tsx` |
+| `/utilities` | `qr-studio` | Tạo & Quét Mã QR / QR Code Studio | `QrCodeStudio.tsx` |
+| `/utilities` | `image-to-text` | Nhận Diện Chữ Từ Ảnh (OCR) / Image to Text | `ImageToText.tsx` |
+| `/utilities` | `remove-background` | Xóa Nền Ảnh AI / AI Background Remover | `BackgroundRemover.tsx` |
 
 *(Toàn bộ các URL Hash cũ như `#xu-ly-van-ban`, `#tach-va-kiem-tra-loi`, `#ghep-chia-pdf` đều tự động chuyển hướng về URL chuẩn tương ứng).*
 

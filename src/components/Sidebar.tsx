@@ -116,6 +116,14 @@ export default function Sidebar({
           border: "border-amber-100 dark:border-amber-500/20",
           subActiveBg: "bg-amber-100/70 dark:bg-amber-600/20 text-amber-700 dark:text-amber-300 font-semibold"
         };
+      case "utilities":
+      case "tien-ich":
+        return {
+          bg: "bg-teal-50 dark:bg-teal-600/10",
+          text: "text-teal-600 dark:text-teal-400",
+          border: "border-teal-100 dark:border-teal-500/20",
+          subActiveBg: "bg-teal-100/70 dark:bg-teal-600/20 text-teal-700 dark:text-teal-300 font-semibold"
+        };
       default:
         return {
           bg: "bg-indigo-50 dark:bg-indigo-600/10",

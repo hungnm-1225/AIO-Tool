@@ -13,13 +13,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@imgly/background-removal": "^1.7.0",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
     "dompurify": "^3.4.17",
     "express": "^4.21.2",
     "html2canvas": "^1.4.1",
-    "jsqr": "^1.4.0",
     "jspdf": "^4.2.1",
+    "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
     "lucide-react": "^0.546.0",
     "mammoth": "^1.12.0",

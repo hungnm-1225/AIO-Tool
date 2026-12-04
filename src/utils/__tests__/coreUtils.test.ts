@@ -61,15 +61,34 @@ describe("diff.ts", () => {
 });
 
 describe("navigation.ts", () => {
-  it("resolves clean routes including qr-studio and markdown-editor", () => {
-    const qr = parseRoute("/web-data-html/qr-studio");
-    expect(qr.mainSlug).toBe("web-data-html");
+  it("resolves clean routes including text-suite/markdown-editor and utilities/*", () => {
+    const qr = parseRoute("/utilities/qr-studio");
+    expect(qr.mainSlug).toBe("utilities");
     expect(qr.subSlug).toBe("qr-studio");
     expect(qr.shouldRedirect).toBe(false);
 
-    const legacy = parseRoute("#markdown-editor");
-    expect(legacy.targetPath).toBe("/web-data-html/markdown-editor");
-    expect(legacy.shouldRedirect).toBe(true);
+    const ocr = parseRoute("/utilities/image-to-text");
+    expect(ocr.mainSlug).toBe("utilities");
+    expect(ocr.subSlug).toBe("image-to-text");
+    expect(ocr.shouldRedirect).toBe(false);
+
+    const bg = parseRoute("/utilities/remove-background");
+    expect(bg.mainSlug).toBe("utilities");
+    expect(bg.subSlug).toBe("remove-background");
+    expect(bg.shouldRedirect).toBe(false);
+
+    const md = parseRoute("/text-suite/markdown-editor");
+    expect(md.mainSlug).toBe("text-suite");
+    expect(md.subSlug).toBe("markdown-editor");
+    expect(md.shouldRedirect).toBe(false);
+
+    const legacyMd = parseRoute("/web-data-html/markdown-editor");
+    expect(legacyMd.targetPath).toBe("/text-suite/markdown-editor");
+    expect(legacyMd.shouldRedirect).toBe(true);
+
+    const legacyQr = parseRoute("/web-data-html/qr-studio");
+    expect(legacyQr.targetPath).toBe("/utilities/qr-studio");
+    expect(legacyQr.shouldRedirect).toBe(true);
   });
 });
 

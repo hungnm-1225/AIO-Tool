@@ -5,6 +5,7 @@ export enum ActiveModule {
   DOCUMENT_SCANNER = "document_scanner",
   FILE_MANAGER = "file_manager",
   FILE_CONVERTER = "file_converter",
+  UTILITIES = "utilities",
 }
 
 export interface FileConverterState {

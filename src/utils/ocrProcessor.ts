@@ -197,26 +197,40 @@ export function extractOcrLinesFromBlocks(blocks: any[] | null | undefined): Ocr
 
 const VALID_ALNUM_RE = /[\p{L}\p{N}]/u;
 const NOISE_PUNCT_RE = /^[|`~^_*=+<>{}[\]\\©®™"'.,:;!?-]+$/;
+// Structured codes (bank account numbers, order IDs, phone numbers, URLs) often receive
+// lower Tesseract confidence because they are not dictionary words — preserve them aggressively.
+const CODE_OR_NUMBER_RE = /^(?=.*\d)[A-Za-z0-9\-_/.]{4,}$/;
 
 function isLikelyGarbageWord(word: OcrWordItem, minConfidence: number): boolean {
   const t = word.text;
   if (!t) return true;
+
+  // Always preserve structured alphanumeric codes / numbers (e.g. 01MMTTT005385136, 0912345678)
+  if (CODE_OR_NUMBER_RE.test(t) && word.confidence >= 15) {
+    return false;
+  }
+
+  // Preserve longer real words (4+ letters) with moderate confidence
+  const letterCount = (t.match(/\p{L}/gu) || []).length;
+  if (letterCount >= 4 && word.confidence >= Math.max(25, minConfidence - 15)) {
+    return false;
+  }
+
   if (word.confidence < minConfidence) return true;
 
-  // Pure punctuation / symbols with low-medium confidence (very common around QR codes & icons)
+  // Pure punctuation / symbols with low-medium confidence
   if (NOISE_PUNCT_RE.test(t)) {
-    // Keep common separators like "-" "|" ":" only if confidence is very high
-    if (!/^[-|:/.]$/.test(t) || word.confidence < Math.max(78, minConfidence + 15)) {
+    if (!/^[-|:/.]$/.test(t) || word.confidence < Math.max(78, minConfidence + 20)) {
       return true;
     }
   }
 
-  // Single stray character without strong confidence (QR dots often decode as lone letters/symbols)
-  if (t.length === 1 && !/^\d$/.test(t) && word.confidence < Math.max(75, minConfidence + 15)) {
+  // Single stray character without strong confidence
+  if (t.length === 1 && !/^\d$/.test(t) && word.confidence < Math.max(75, minConfidence + 20)) {
     return true;
   }
 
-  // Weird mixed symbols inside a short token (e.g. `™`, `|`, `<`, `"` glued to random letters)
+  // Weird mixed symbols inside a short token
   const alnumCount = (t.match(/[\p{L}\p{N}]/gu) || []).length;
   if (alnumCount === 0 && t.length > 1) return true;
   if (t.length >= 2 && alnumCount / t.length < 0.5 && word.confidence < 82) {

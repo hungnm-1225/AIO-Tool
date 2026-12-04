@@ -209,18 +209,18 @@ describe("ocrProcessor.ts (Anti-QR & Noise Filtering)", () => {
       },
       {
         text: "Số tài khoản: ™ 01MMTTT005385136",
-        confidence: 88,
+        confidence: 65,
         words: [
           { text: "Số", confidence: 92 },
           { text: "tài", confidence: 90 },
           { text: "khoản:", confidence: 89 },
           { text: "™", confidence: 35 },
-          { text: "01MMTTT005385136", confidence: 95 },
+          { text: "01MMTTT005385136", confidence: 34 },
         ],
       },
     ];
 
-    const res = filterOcrLines(mockLines, 55);
+    const res = filterOcrLines(mockLines, 38);
     expect(res.keptLines).toBe(2);
     expect(res.droppedLines).toBe(1);
     expect(res.text).toBe("Mã chuyển khoản\nSố tài khoản: 01MMTTT005385136");

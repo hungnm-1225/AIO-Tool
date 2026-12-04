@@ -126,7 +126,7 @@ export default function ImageToText() {
           typeof result.data.confidence === "number" ? Math.round(result.data.confidence) : null;
 
         if (lines.length > 0) {
-          const filtered = filterOcrLines(lines, 52);
+          const filtered = filterOcrLines(lines, 38);
           if (filtered.text) {
             finalText = filtered.text;
             finalConf = filtered.avgConfidence > 0 ? filtered.avgConfidence : finalConf;
@@ -437,13 +437,10 @@ export default function ImageToText() {
                 <div className="space-y-2">
                   <div
                     {...(cropMode ? {} : dropzoneProps)}
-                    onClick={() => {
-                      if (!cropMode) fileInputRef.current?.click();
-                    }}
                     className={`relative border-2 border-dashed rounded-xl p-3 flex items-center justify-center bg-slate-100/70 dark:bg-[#0B0F1A]/70 overflow-hidden ${
                       cropMode
                         ? "border-teal-500 cursor-crosshair select-none touch-none"
-                        : "border-slate-300 dark:border-slate-700 hover:border-teal-400 cursor-pointer"
+                        : "border-slate-300 dark:border-slate-700"
                     }`}
                   >
                     <div

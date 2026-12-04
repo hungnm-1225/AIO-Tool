@@ -258,7 +258,7 @@ function MainApp() {
             AIO Tool
           </span>
           <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md font-bold flex-shrink-0">
-            v2.9.0
+            v3.0.0
           </span>
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">

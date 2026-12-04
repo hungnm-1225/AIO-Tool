@@ -1,7 +1,7 @@
 # AIO Tool — Hệ Thống Công Cụ Web Đa Năng (All-In-One Developer & Office Suite)
 
-> **Phiên bản hiện tại:** `v2.9.0`  
-> **Kiến trúc cốt lõi:** Single Page Application (SPA) / React 19 + TypeScript 5.8 + Vite 6 + Tailwind CSS 4 + Express Server  
+> **Phiên bản hiện tại:** `v3.0.0`  
+> **Kiến trúc cốt lõi:** Single Page Application (SPA) / React 19 + TypeScript 5.8 + Vite 6 + Tailwind CSS 4 + Express Server + PWA Offline-First  
 > **Mô hình hoạt động:** **100% Client-Side Sandbox & Offline-First** (Toàn bộ dữ liệu xử lý Excel, PDF, tài liệu, hình ảnh, văn bản, nén ZIP đều thực thi trực tiếp trên Sandbox RAM của trình duyệt; bảo đảm an toàn dữ liệu tuyệt đối).
 
 ---
@@ -33,12 +33,13 @@
 ## 1. Tổng Quan Kiến Trúc & Triết Lý Thiết Kế
 
 ### 1.1. Mục Tiêu Dự Án
-**AIO Tool (All-In-One Developer & Office Suite)** là một bộ công cụ web tích hợp toàn diện ("Swiss Army Knife" cho lập trình viên, kỹ sư dữ liệu và nhân sự văn phòng), tập hợp hơn 18 công cụ chuyên sâu vào một giao diện web duy nhất:
-* Thao tác văn bản, chuẩn hóa kiểu chữ, lọc bản ghi trùng, so sánh mã nguồn (LCS Diff).
-* Định dạng mã, làm đẹp/nén JSON, CSV, HTML, CSS, JS; xem dữ liệu JSON dạng lưới và Sandbox Live HTML thời gian thực.
-* Xử lý bảng tính Excel/CSV quy mô lớn: Gộp dọc đệ quy theo cây thư mục với cơ chế xem trước tùy biến dòng Header, giữ nguyên Preamble file mẫu; Ghép cột ngang theo khóa liên kết (Relational Join); Tách bảng tính lớn thành nhiều file nhỏ theo giá trị cột độc nhất kèm đóng gói ZIP.
-* Quét tài liệu nắn phẳng 4 góc (Homography Warp) với kính lúp phóng to pixel, bộ lọc CamScanner Magic Color và xuất PDF chuẩn in ấn; Ghép, cắt dải trang, xoay và biên tập trang PDF nhị phân.
-* Quản lý tệp tin hàng loạt: Đổi tên theo mẫu tự tăng, can thiệp timestamp lịch sử tệp (ngày tạo/ngày sửa) trong file ZIP, và chuyển đổi định dạng đa năng (Document, Image, Audio, Data).
+**AIO Tool (All-In-One Developer & Office Suite)** là một bộ công cụ web tích hợp toàn diện ("Swiss Army Knife" cho lập trình viên, kỹ sư dữ liệu và nhân sự văn phòng), tập hợp **22 công cụ chuyên sâu trong 6 phân hệ** vào một giao diện web duy nhất (hỗ trợ cả Desktop, Mobile Responsive và cài đặt PWA Offline):
+* **Bộ Công Cụ Văn Bản:** Chuyển đổi kiểu chữ, lọc dòng trùng lặp, cắt/thay thế chuỗi (Cắt lấy / Cắt bỏ & Regex), so sánh mã nguồn (LCS Diff chạy Web Worker), ghép cột, tạo dãy số tự tăng (theo số lượng hoặc giá trị kết thúc) và **Soạn Thảo Markdown 2 chiều** (MD ↔ Word WYSIWYG, cuộn đồng bộ, toolbar format, import `.md`/`.docx`, export `.md`/`.doc`/`.pdf`).
+* **Dữ Liệu & Live HTML:** Định dạng/nén JSON, CSV, HTML, CSS, JS; xem dữ liệu JSON dạng lưới tương tác và Sandbox Live HTML thời gian thực.
+* **Bộ Công Cụ Excel:** Gộp dọc đệ quy theo cây thư mục với cơ chế xem trước tùy biến dòng Header, giữ nguyên Preamble file mẫu; Ghép cột ngang theo khóa liên kết (Relational Join); Tách bảng tính lớn thành nhiều file nhỏ theo giá trị cột độc nhất kèm đóng gói ZIP.
+* **Bộ Công Cụ PDF:** Quét tài liệu nắn phẳng 4 góc (Homography Warp) với kính lúp phóng to pixel, bộ lọc CamScanner Magic Color và xuất PDF chuẩn in ấn; Ghép, cắt dải trang, xoay và biên tập trang PDF nhị phân (PDF.js worker bundle cục bộ 100% offline).
+* **Quản Lý Tệp & Metadata:** Đổi tên hàng loạt theo mẫu tự tăng, can thiệp timestamp lịch sử tệp (ngày tạo/ngày sửa) trong file ZIP, và chuyển đổi định dạng đa năng (Document, Image, Audio WAV, Data).
+* **Tiện Ích:** **QR Code Studio** (tạo QR tùy biến sâu kiểu me-qr: 10 khung, tùy chỉnh vị trí chữ, 6 kiểu chấm, gradient, 20 logo mạng xã hội & tiện ích, VietQR NAPAS 247, xuất PNG/WebP/SVG + quét Camera/Ảnh/Ctrl+V đa tầng), **Nhận Diện Chữ Từ Ảnh (OCR)** (Upload/Ctrl+V/URL, Tiếng Việt + đa ngôn ngữ) và **Xóa Nền Ảnh AI** (tách nền kiểu remove.bg chạy ONNX/WebGPU/WASM ngay trên trình duyệt, slider Trước/Sau, đổi nền màu/gradient/ảnh).
 
 ### 1.2. Triết Lý Thiết Kế 100% Client-Side Sandbox & Offline-First
 * **Zero Data Retention:** Không thiết lập cơ sở dữ liệu lưu trữ tài liệu người dùng. Mọi file tải lên đều được xử lý cục bộ trên RAM của trình duyệt.
@@ -75,7 +76,8 @@ Dự án áp dụng hệ sinh thái công nghệ hiện đại nhất (Modern We
 | **`qrcode`** / **`jsqr`** | `^1.5.4` / `^1.4.0` | Tạo mã QR tùy biến sâu (Canvas/SVG + VietQR) và giải mã QR từ Camera/Ảnh hoàn toàn Client-Side. |
 | **`vite-plugin-pwa`** | `^0.21.1` | Hỗ trợ cài đặt ứng dụng PWA Offline-First với precaching tự động. |
 | **`vitest`** | `^3.0.9` | Framework Unit Test nhanh cho các thuật toán và parser lõi trong `src/utils/`. |
-| **`tesseract.js`** | `^7.0.0` | Engine OCR (Optical Character Recognition) chạy WebAssembly trích xuất chữ viết từ ảnh. |
+| **`tesseract.js`** | `^7.0.0` | Engine OCR (Optical Character Recognition) chạy WebAssembly trích xuất chữ viết từ ảnh đa ngôn ngữ. |
+| **`@imgly/background-removal`** | `^1.7.0` | Mô hình AI tách nền ảnh (ISNet ONNX/WebGPU/WASM) chạy 100% Client-Side như remove.bg. |
 | **`html2canvas`** | `^1.4.1` | Render DOM element thành HTML5 Canvas phục vụ in ấn hoặc xuất ảnh chất lượng cao. |
 
 ---
@@ -84,40 +86,60 @@ Dự án áp dụng hệ sinh thái công nghệ hiện đại nhất (Modern We
 
 ```text
 AIO-Tool/
+├── public/
+│   └── icon.svg                     # Icon vector cho PWA Manifest & Favicon
 ├── api/
 │   └── download.ts                  # Serverless / Express endpoint hỗ trợ proxy tải media đa nền tảng
 ├── src/
 │   ├── components/                  # Toàn bộ UI Components của hệ thống
+│   │   ├── BackgroundRemover.tsx    # Xóa nền ảnh AI (@imgly/background-removal), slider Trước/Sau, đổi nền
 │   │   ├── CodeEditor.tsx           # Trình soạn thảo mã Dual-Layer (Textarea + PrismJS Highlight)
-│   │   ├── CompareMerge.tsx         # So sánh diff văn bản (LCS), ghép 2 cột, tạo dãy số tự tăng
+│   │   ├── CompareMerge.tsx         # So sánh diff văn bản (LCS Web Worker), ghép 2 cột, tạo dãy số tự tăng
 │   │   ├── DataConverterHtml.tsx    # Định dạng/nén JSON/CSV, xem lưới JSON, Live HTML Sandbox
 │   │   ├── DirectoryAggregator.tsx  # Quét đệ quy thư mục, tùy chỉnh dòng header từng file, gộp master
 │   │   ├── DocScannerPdf.tsx        # Quét tài liệu nắn phối cảnh 4 điểm, bộ lọc CamScanner, xuất PDF
+│   │   ├── ErrorBoundary.tsx        # Crash isolation cho vùng main content với nút khôi phục nhanh
 │   │   ├── ExcelSplitByColumn.tsx   # Tách file Excel/CSV theo giá trị cột duy nhất (Group & Split)
 │   │   ├── ExcelSuite.tsx           # Container điều hướng thống nhất cho toàn bộ phân hệ Excel
 │   │   ├── FileConverter.tsx        # Bộ chuyển đổi định dạng đa năng (Document, Image, Audio, Data)
 │   │   ├── FileManagerSuite.tsx     # Container điều hướng phân hệ Quản lý tệp tin
 │   │   ├── FileMetadataEditor.tsx   # Sửa ngày tạo/sửa đổi tệp tin (created/modified) & xuất file ZIP
 │   │   ├── FileRenamer.tsx          # Đổi tên tệp tin hàng loạt theo pattern, prefix, suffix, tự tăng
-│   │   ├── MediaDownloader.tsx      # Giao diện tải video/audio đa nền tảng (Facebook, TikTok, v.v.)
+│   │   ├── ImageToText.tsx          # Nhận diện chữ từ ảnh OCR (Upload, Ctrl+V, Link URL, đa ngôn ngữ)
+│   │   ├── MarkdownEditor.tsx       # Trình soạn thảo Markdown ↔ Word 2 chiều, cuộn đồng bộ, xuất MD/DOC/PDF
+│   │   ├── MediaDownloader.tsx      # Giao diện tải video/audio đa nền tảng
 │   │   ├── MergeTable.tsx           # Gộp bảng (Common Merge đệ quy & Key-based Merge tùy biến Header)
-│   │   ├── PdfEdit.tsx              # Chỉnh sửa PDF: chèn trang mới từ ảnh/PDF, nắn góc, bộ lọc nét chữ
+│   │   ├── PdfEdit.tsx              # Chỉnh sửa PDF: chèn trang mới từ ảnh/PDF, nắn góc cảm ứng, bộ lọc nét chữ
 │   │   ├── PdfMerge.tsx             # Ghép file PDF: sắp xếp kéo thả, xoay góc và xóa trang
 │   │   ├── PdfSplit.tsx             # Chia nhỏ PDF theo dải trang (Range) hoặc tách lẻ từng trang
+│   │   ├── QrCodeStudio.tsx         # QR Code Studio (tạo QR tùy biến sâu kiểu me-qr + quét Camera/Ảnh/Ctrl+V)
 │   │   ├── ScrollToTop.tsx          # Nút cuộn nhanh mượt mà lên đầu trang
-│   │   ├── Sidebar.tsx              # Thanh điều hướng Accordion đa tầng & chế độ thu gọn linh hoạt
+│   │   ├── Sidebar.tsx              # Thanh điều hướng Accordion đa tầng & Mobile Drawer responsive
 │   │   ├── TextAndCompareSuite.tsx  # Container tích hợp các công cụ văn bản và so sánh mã
 │   │   └── TextUtilities.tsx        # Biến đổi kiểu chữ, lọc dòng trùng lặp/đếm từ, cắt chuỗi & Regex
+│   ├── workers/                     # Dedicated Web Workers cho tác vụ nặng CPU
+│   │   ├── diff.worker.ts           # Web Worker thực thi thuật toán LCS Diff cho văn bản lớn
+│   │   └── warp.worker.ts           # Web Worker nắn phối cảnh 4 điểm Homography (Transferable ArrayBuffer)
 │   ├── utils/                       # Hệ thống tiện ích và thuật toán xử lý dữ liệu
+│   │   ├── __tests__/coreUtils.test.ts # Bộ Unit Test (Vitest) cho formatters, diff, navigation, qrPayload, qrDecoder
 │   │   ├── diff.ts                  # Thuật toán LCS so sánh ký tự, từ ngữ và dòng văn bản
-│   │   ├── formatters.ts            # Parser & Minifier cho JSON, HTML, CSS, JavaScript, CSV
+│   │   ├── diffWorkerClient.ts      # Client tự động định tuyến Diff nhỏ (sync) / lớn (Web Worker)
+│   │   ├── filePasteHelper.ts       # Hook chuẩn hóa Ctrl+V dán file/ảnh từ Clipboard & Drag-and-Drop
+│   │   ├── formatters.ts            # Parser & Minifier cho JSON, HTML, CSS, JavaScript, CSV (RFC 4180)
+│   │   ├── htmlToMarkdown.ts        # Bộ chuyển đổi HTML WYSIWYG ngược về Markdown chuẩn GFM
 │   │   ├── i18n.tsx                 # Context Provider đa ngôn ngữ song ngữ Tiếng Việt - English
-│   │   ├── navigation.ts            # Bảng cấu trúc menu, phân tích Route URL & Legacy Hash Map
+│   │   ├── imageSourceHelper.ts     # Tải ảnh từ URL bên ngoài với fallback /api/image-proxy chống CORS
+│   │   ├── navigation.ts            # Bảng cấu trúc 6 menu, phân tích Route URL & Legacy Redirect Map
+│   │   ├── pdfWorker.ts             # Nguồn cấu hình duy nhất bundle PDF.js worker cục bộ 100% offline
 │   │   ├── perspectiveWarp.ts       # Ma trận nắn phối cảnh 4 điểm Homography & bộ lọc CamScanner
+│   │   ├── qrDecoder.ts             # Bộ giải mã QR đa tầng (BarcodeDetector + Otsu + Box-blur cho QR Dark/Diamond)
+│   │   ├── qrPayload.ts             # Bộ tạo payload QR 8 loại (bao gồm EMVCo NAPAS 247 VietQR + CRC-16)
+│   │   ├── qrRenderer.ts            # Engine vẽ QR Canvas & SVG (10 khung, vị trí chữ, gradient, 20 logo vector)
 │   │   ├── sessionHelper.ts         # Quản trị cache RAM và SessionStorage 2 tầng chống tràn bộ nhớ
-│   │   ├── unicodeFont.ts           # Cấu hình font chữ Unicode hỗ trợ tiếng Việt đầy đủ cho jsPDF
+│   │   ├── unicodeFont.ts           # Cấu hình font chữ Unicode hỗ trợ tiếng Việt cho jsPDF
 │   │   └── xlsxHelper.ts            # Wrapper tương thích tĩnh ESM/CJS an toàn cho thư viện SheetJS
-│   ├── App.tsx                      # Component gốc: Quản lý AppState, Theme, Routing & LocalStorage
+│   ├── vite-env.d.ts                # Khai báo kiểu cho Vite client (`?url` asset imports)
+│   ├── App.tsx                      # Component gốc: Lazy-loading, ErrorBoundary, Theme, Routing & LocalStorage
 │   ├── index.css                    # Tailwind CSS v4 styling, custom scrollbars & theme variables
 │   ├── main.tsx                     # Điểm nhập React 19 mount vào phần tử DOM #root
 │   └── types.ts                     # Định nghĩa Interfaces, Enums và Types dùng chung toàn dự án
@@ -387,9 +409,10 @@ Chuyển đổi hoàn toàn Client-Side giữa các định dạng phổ biến:
 **Files:** `server.ts`, `api/download.ts`
 
 #### A. `server.ts`
-Máy chủ Express chạy trên cổng `3000` (hoặc `PORT` môi trường), tích hợp hai chế độ vận hành:
-1. **Development (`process.env.NODE_ENV !== "production"`):** Khởi tạo Vite Dev Server ở chế độ middleware mode (`createServer({ server: { middlewareMode: true }, appType: "spa" })`). Express chuyển toàn bộ request tĩnh và HMR cho Vite xử lý.
-2. **Production:** Phục vụ trực tiếp thư mục tĩnh `dist/` và fallback mọi route chưa định nghĩa về `dist/index.html` để hỗ trợ SPA Routing trơn tru.
+Máy chủ Express chạy trên cổng `3000` (hoặc `PORT` môi trường), tích hợp:
+1. **`GET /api/image-proxy?url=...`:** Endpoint proxy nhẹ và an toàn (chỉ cho phép `http/https`, chặn host nội bộ chống SSRF, kiểm tra `Content-Type: image/*`, giới hạn 15MB) giúp công cụ **Nhận Diện Chữ Từ Ảnh (OCR)** và **Xóa Nền Ảnh AI** tải được ảnh từ URL bên ngoài khi máy chủ nguồn chặn CORS.
+2. **Development (`process.env.NODE_ENV !== "production"`):** Khởi tạo Vite Dev Server ở chế độ middleware mode (`createServer({ server: { middlewareMode: true }, appType: "spa" })`). Express chuyển toàn bộ request tĩnh và HMR cho Vite xử lý.
+3. **Production:** Phục vụ trực tiếp thư mục tĩnh `dist/` và fallback mọi route chưa định nghĩa về `dist/index.html` để hỗ trợ SPA Routing trơn tru.
 
 #### B. `api/download.ts`
 Endpoint hỗ trợ phân tích và trích xuất link tải trực tiếp cho các phương tiện truyền thông mạng xã hội khi người dùng sử dụng tính năng Media Downloader.
@@ -512,4 +535,4 @@ Máy chủ Express sẽ phục vụ toàn bộ ứng dụng từ bundle `dist/` 
 
 ---
 
-*Tài liệu này được biên soạn độc quyền cho hệ thống **AIO Tool v2.9.0**, cung cấp bức tranh toàn cảnh chính xác từng chi tiết kỹ thuật cho các kỹ sư và AI Coder tiếp tục bảo trì, debug và phát triển mở rộng hệ thống.*
+*Tài liệu này được biên soạn độc quyền cho hệ thống **AIO Tool v3.0.0**, cung cấp bức tranh toàn cảnh chính xác từng chi tiết kỹ thuật cho các kỹ sư và AI Coder tiếp tục bảo trì, debug và phát triển mở rộng hệ thống.*

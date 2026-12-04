@@ -7,6 +7,7 @@ import {
   SUPPORTED_IMAGE_EXTENSIONS,
   fetchImageFileFromUrl,
 } from "../utils/imageSourceHelper";
+import { refineCutoutBlob } from "../utils/bgRefine";
 import {
   Eraser,
   Upload,
@@ -21,9 +22,14 @@ import {
   Palette,
   SlidersHorizontal,
   RefreshCw,
+  Paintbrush,
+  Undo2,
+  ChevronDown,
+  SplitSquareHorizontal,
 } from "lucide-react";
 
 type BackdropMode = "transparent" | "solid" | "gradient" | "image";
+type CanvasTool = "compare" | "restore" | "erase";
 
 const SOLID_COLORS = [
   "#ffffff",
@@ -64,7 +70,8 @@ export default function BackgroundRemover() {
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [isLoadingUrl, setIsLoadingUrl] = useState(false);
 
-  const [modelQuality, setModelQuality] = useState<"isnet_quint8" | "isnet_fp16">("isnet_fp16");
+  // Full precision "isnet" by default for best edge & same-color detail accuracy
+  const [modelQuality, setModelQuality] = useState<"isnet_quint8" | "isnet">("isnet");
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState("");
@@ -74,12 +81,26 @@ export default function BackgroundRemover() {
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const compareBoxRef = useRef<HTMLDivElement>(null);
 
+  // Manual Brush Refine (Restore / Erase)
+  const [canvasTool, setCanvasTool] = useState<CanvasTool>("compare");
+  const [brushSize, setBrushSize] = useState(28);
+  const [undoCount, setUndoCount] = useState(0);
+  const editCanvasRef = useRef<HTMLCanvasElement>(null);
+  const origImgRef = useRef<HTMLImageElement | null>(null);
+  const historyStackRef = useRef<ImageData[]>([]);
+  const isDrawingRef = useRef(false);
+  const lastBrushPtRef = useRef<{ x: number; y: number } | null>(null);
+
   // Backdrop customization
   const [backdropMode, setBackdropMode] = useState<BackdropMode>("transparent");
   const [solidColor, setSolidColor] = useState("#ffffff");
   const [gradientId, setGradientId] = useState("indigo");
   const [bgPhotoUrl, setBgPhotoUrl] = useState<string | null>(null);
   const [copiedImg, setCopiedImg] = useState(false);
+
+  // Download dropdown
+  const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
+  const downloadMenuRef = useRef<HTMLDivElement>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bgPhotoInputRef = useRef<HTMLInputElement>(null);
@@ -92,6 +113,45 @@ export default function BackgroundRemover() {
     };
   }, [originalUrl, cutoutUrl, bgPhotoUrl]);
 
+  useEffect(() => {
+    if (!isDownloadMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target as Node)) {
+        setIsDownloadMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [isDownloadMenuOpen]);
+
+  useEffect(() => {
+    if (canvasTool === "compare" || !cutoutUrl || !originalUrl) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [origImg, cutImg] = await Promise.all([
+          loadHtmlImage(originalUrl),
+          loadHtmlImage(cutoutUrl),
+        ]);
+        if (cancelled) return;
+        origImgRef.current = origImg;
+        const c = editCanvasRef.current;
+        if (!c) return;
+        c.width = cutImg.naturalWidth || cutImg.width;
+        c.height = cutImg.naturalHeight || cutImg.height;
+        const ctx = c.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return;
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.drawImage(cutImg, 0, 0, c.width, c.height);
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canvasTool, cutoutUrl, originalUrl]);
+
   const handleSelectFile = useCallback((file: File) => {
     setOriginalUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
@@ -103,6 +163,9 @@ export default function BackgroundRemover() {
     });
     setSourceFile(file);
     setBackdropMode("transparent");
+    setCanvasTool("compare");
+    historyStackRef.current = [];
+    setUndoCount(0);
     setProgress(0);
     setStatusText("");
   }, []);
@@ -114,6 +177,9 @@ export default function BackgroundRemover() {
     setCutoutUrl(null);
     setSourceFile(null);
     setImageUrlInput("");
+    setCanvasTool("compare");
+    historyStackRef.current = [];
+    setUndoCount(0);
     setProgress(0);
     setStatusText("");
   };
@@ -156,7 +222,7 @@ export default function BackgroundRemover() {
   });
 
   const handleRemoveBg = async () => {
-    if (!sourceFile) return;
+    if (!sourceFile || !originalUrl) return;
     setIsProcessing(true);
     setProgress(5);
     setStatusText(
@@ -167,12 +233,12 @@ export default function BackgroundRemover() {
 
     try {
       const { removeBackground } = await import("@imgly/background-removal");
-      const resultBlob = await removeBackground(sourceFile, {
+      const rawBlob = await removeBackground(sourceFile, {
         model: modelQuality,
         output: { format: "image/png", quality: 1 },
         progress: (key: string, current: number, total: number) => {
           if (total > 0) {
-            const pct = Math.min(98, Math.max(5, Math.round((current / total) * 100)));
+            const pct = Math.min(92, Math.max(5, Math.round((current / total) * 92)));
             setProgress(pct);
           }
           if (key.includes("fetch")) {
@@ -191,12 +257,22 @@ export default function BackgroundRemover() {
         },
       });
 
-      const nextUrl = URL.createObjectURL(resultBlob);
+      setProgress(95);
+      setStatusText(
+        isVi ? "Đang khôi phục các chi tiết trùng màu nền..." : "Refining same-color interior details..."
+      );
+
+      const { blob: refinedBlob } = await refineCutoutBlob(originalUrl, rawBlob);
+
+      const nextUrl = URL.createObjectURL(refinedBlob);
       setCutoutUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return nextUrl;
       });
       setSplitPos(50);
+      setCanvasTool("compare");
+      historyStackRef.current = [];
+      setUndoCount(0);
       setProgress(100);
       toast.success(isVi ? "Đã xóa nền ảnh thành công!" : "Background removed successfully!");
     } catch (err: any) {
@@ -210,7 +286,113 @@ export default function BackgroundRemover() {
     }
   };
 
-  const buildCompositeCanvas = async (): Promise<HTMLCanvasElement> => {
+  // ─── Interactive Restore / Erase Brush Handlers ────────────────────────────
+  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = editCanvasRef.current;
+    if (!c) return null;
+    const rect = c.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const scaleX = c.width / rect.width;
+    const scaleY = c.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+      radius: (brushSize / 2) * ((scaleX + scaleY) / 2),
+    };
+  };
+
+  const applyBrushDot = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    radius: number,
+    mode: "restore" | "erase"
+  ) => {
+    ctx.save();
+    if (mode === "erase") {
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(0,0,0,1)";
+      ctx.fill();
+    } else if (origImgRef.current) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(origImgRef.current, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    }
+    ctx.restore();
+  };
+
+  const handleBrushDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (canvasTool === "compare") return;
+    const c = editCanvasRef.current;
+    const ctx = c?.getContext("2d", { willReadFrequently: true });
+    const pt = getCanvasPoint(e);
+    if (!c || !ctx || !pt) return;
+
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    historyStackRef.current.push(ctx.getImageData(0, 0, c.width, c.height));
+    if (historyStackRef.current.length > 15) historyStackRef.current.shift();
+    setUndoCount(historyStackRef.current.length);
+
+    isDrawingRef.current = true;
+    lastBrushPtRef.current = { x: pt.x, y: pt.y };
+    applyBrushDot(ctx, pt.x, pt.y, pt.radius, canvasTool);
+  };
+
+  const handleBrushMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawingRef.current || canvasTool === "compare") return;
+    const c = editCanvasRef.current;
+    const ctx = c?.getContext("2d", { willReadFrequently: true });
+    const pt = getCanvasPoint(e);
+    if (!c || !ctx || !pt) return;
+
+    const prev = lastBrushPtRef.current || { x: pt.x, y: pt.y };
+    const dist = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+    const step = Math.max(2, pt.radius * 0.25);
+    const steps = Math.max(1, Math.ceil(dist / step));
+
+    for (let i = 1; i <= steps; i++) {
+      const ix = prev.x + ((pt.x - prev.x) * i) / steps;
+      const iy = prev.y + ((pt.y - prev.y) * i) / steps;
+      applyBrushDot(ctx, ix, iy, pt.radius, canvasTool);
+    }
+    lastBrushPtRef.current = { x: pt.x, y: pt.y };
+  };
+
+  const commitBrushCanvasToCutout = async () => {
+    const c = editCanvasRef.current;
+    if (!c) return;
+    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"));
+    if (!blob) return;
+    const nextUrl = URL.createObjectURL(blob);
+    setCutoutUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return nextUrl;
+    });
+  };
+
+  const handleBrushUp = () => {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+    lastBrushPtRef.current = null;
+    void commitBrushCanvasToCutout();
+  };
+
+  const handleUndoBrush = () => {
+    const c = editCanvasRef.current;
+    const ctx = c?.getContext("2d", { willReadFrequently: true });
+    const snap = historyStackRef.current.pop();
+    setUndoCount(historyStackRef.current.length);
+    if (c && ctx && snap) {
+      ctx.putImageData(snap, 0, 0);
+      void commitBrushCanvasToCutout();
+    }
+  };
+
+  // ─── Composite & Export ────────────────────────────────────────────────────
+  const buildCompositeCanvas = async (format: "png" | "webp" | "jpg"): Promise<HTMLCanvasElement> => {
     if (!cutoutUrl) throw new Error("No cutout image");
     const fgImg = await loadHtmlImage(cutoutUrl);
     const w = fgImg.naturalWidth || fgImg.width;
@@ -237,16 +419,21 @@ export default function BackgroundRemover() {
       const dw = bgImg.width * scale;
       const dh = bgImg.height * scale;
       ctx.drawImage(bgImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    } else if (format === "jpg") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
     }
 
     ctx.drawImage(fgImg, 0, 0, w, h);
     return canvas;
   };
 
-  const handleDownload = async (format: "png" | "webp") => {
+  const handleDownload = async (format: "png" | "webp" | "jpg") => {
+    setIsDownloadMenuOpen(false);
     try {
-      const canvas = await buildCompositeCanvas();
-      const mime = format === "webp" ? "image/webp" : "image/png";
+      const canvas = await buildCompositeCanvas(format);
+      const mime =
+        format === "webp" ? "image/webp" : format === "jpg" ? "image/jpeg" : "image/png";
       const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, mime, 0.96));
       if (!blob) throw new Error("Export failed");
       const url = URL.createObjectURL(blob);
@@ -264,15 +451,15 @@ export default function BackgroundRemover() {
 
   const handleCopyImage = async () => {
     try {
-      const canvas = await buildCompositeCanvas();
+      const canvas = await buildCompositeCanvas("png");
       const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
       if (!blob) throw new Error("Copy failed");
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       setCopiedImg(true);
-      toast.success(isVi ? "Đã sao chép ảnh đã tách nền vào clipboard!" : "Cutout image copied!");
+      toast.success(isVi ? "Đã sao chép ảnh vào clipboard!" : "Cutout image copied!");
       setTimeout(() => setCopiedImg(false), 1800);
     } catch {
-      toast.error(isVi ? "Trình duyệt chặn sao chép ảnh trực tiếp. Hãy dùng nút tải PNG." : "Clipboard image copy blocked.");
+      toast.error(isVi ? "Trình duyệt chặn sao chép ảnh trực tiếp. Hãy dùng nút Tải xuống." : "Clipboard image copy blocked.");
     }
   };
 
@@ -297,7 +484,6 @@ export default function BackgroundRemover() {
           backgroundSize: "18px 18px",
         };
 
-  // 3-stage workflow: "upload" -> "ready" -> "done"
   const stage: "upload" | "ready" | "done" = !originalUrl
     ? "upload"
     : !cutoutUrl
@@ -318,13 +504,12 @@ export default function BackgroundRemover() {
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
               {isVi
-                ? "Tách nền thông minh ngay trên trình duyệt như remove.bg — đổi nền màu/gradient/ảnh & xuất PNG trong suốt."
-                : "Client-side AI background removal like remove.bg — replace backdrop & export transparent PNG."}
+                ? "Tách nền thông minh ngay trên trình duyệt như remove.bg — tự vá chi tiết trùng màu nền, cọ tinh chỉnh & xuất PNG trong suốt."
+                : "Client-side AI background removal like remove.bg — auto interior hole restore, touch-up brush & transparent PNG export."}
             </p>
           </div>
         </div>
 
-        {/* Compact Reset action only when an image is loaded */}
         {stage !== "upload" && (
           <div className="flex items-center gap-2 flex-shrink-0">
             <button
@@ -481,22 +666,22 @@ export default function BackgroundRemover() {
                 >
                   <div className="text-xs font-bold">{isVi ? "Nhanh & Nhẹ" : "Fast & Light"}</div>
                   <div className="text-[11px] opacity-75 mt-1">
-                    {isVi ? "Tải mô hình nhanh, phù hợp ảnh đơn giản" : "Faster model, good for simple scenes"}
+                    {isVi ? "Tải mô hình nhanh, phù hợp ảnh nền tương phản rõ" : "Faster model for high-contrast scenes"}
                   </div>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setModelQuality("isnet_fp16")}
+                  onClick={() => setModelQuality("isnet")}
                   disabled={isProcessing}
                   className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    modelQuality === "isnet_fp16"
+                    modelQuality === "isnet"
                       ? "bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-700 dark:text-teal-300 ring-2 ring-teal-500/20"
                       : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300"
                   }`}
                 >
-                  <div className="text-xs font-bold">{isVi ? "Sắc nét (Khuyên dùng)" : "High Precision (Recommended)"}</div>
+                  <div className="text-xs font-bold">{isVi ? "Sắc nét (Khuyên dùng)" : "Full Precision (Recommended)"}</div>
                   <div className="text-[11px] opacity-75 mt-1">
-                    {isVi ? "Tách tóc & viền chi tiết mượt hơn" : "Cleaner edges for hair & fine details"}
+                    {isVi ? "Giữ chi tiết trùng màu nền & viền mượt nhất" : "Best edge accuracy & same-color retention"}
                   </div>
                 </button>
               </div>
@@ -514,73 +699,157 @@ export default function BackgroundRemover() {
           </div>
         )}
 
-        {/* ═══ STAGE 3: ĐÃ XỬ LÝ XONG — CHỈ HIỂN THỊ TRƯỚC/SAU, TÙY CHỌN NỀN & TẢI XUỐNG ═══ */}
+        {/* ═══ STAGE 3: ĐÃ XỬ LÝ XONG — SO SÁNH / CỌ TINH CHỈNH + NỀN + DROPDOWN TẢI XUỐNG ═══ */}
         {stage === "done" && originalUrl && cutoutUrl && (
           <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Interactive Before / After Compare */}
+            {/* Left: Compare Slider OR Restore/Erase Touch-up Canvas */}
             <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <ImageIcon className="h-3.5 w-3.5 text-teal-500" />
-                  <span>{isVi ? "Kéo thanh trượt để so sánh Trước / Sau" : "Drag slider to compare Before / After"}</span>
-                </span>
-                <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-                  {isVi ? "Hoàn tất" : "Done"}
-                </span>
-              </div>
-
-              <div
-                ref={compareBoxRef}
-                onPointerDown={(e) => {
-                  setIsDraggingSplit(true);
-                  (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-                  updateSplitFromClientX(e.clientX);
-                }}
-                onPointerMove={(e) => {
-                  if (isDraggingSplit) updateSplitFromClientX(e.clientX);
-                }}
-                onPointerUp={() => setIsDraggingSplit(false)}
-                onPointerCancel={() => setIsDraggingSplit(false)}
-                className="relative w-full rounded-xl overflow-hidden select-none touch-none cursor-ew-resize border border-slate-200 dark:border-slate-800 flex items-center justify-center bg-slate-100 dark:bg-slate-900"
-              >
-                <div className="relative w-full flex items-center justify-center" style={backdropStyle}>
-                  <img
-                    src={cutoutUrl}
-                    alt="Background Removed"
-                    className="max-h-[520px] w-full object-contain block pointer-events-none"
-                  />
+              {/* Compact Tool Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => setCanvasTool("compare")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                      canvasTool === "compare"
+                        ? "bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-xs"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                    }`}
+                  >
+                    <SplitSquareHorizontal className="h-3.5 w-3.5" />
+                    <span>{isVi ? "So sánh" : "Compare"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCanvasTool("restore")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                      canvasTool === "restore"
+                        ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                    }`}
+                  >
+                    <Paintbrush className="h-3.5 w-3.5" />
+                    <span>{isVi ? "Khôi phục" : "Restore"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCanvasTool("erase")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                      canvasTool === "erase"
+                        ? "bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-xs"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                    }`}
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                    <span>{isVi ? "Xóa thêm" : "Erase"}</span>
+                  </button>
                 </div>
 
-                <div
-                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
-                  style={{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }}
-                >
-                  <img
-                    src={originalUrl}
-                    alt="Original"
-                    className="max-h-[520px] w-full object-contain block"
-                  />
-                </div>
-
-                <div
-                  className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.6)] pointer-events-none"
-                  style={{ left: `${splitPos}%` }}
-                >
-                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-9 w-9 rounded-full bg-white text-slate-800 shadow-lg border border-slate-200 flex items-center justify-center text-xs font-black">
-                    ⇄
+                {canvasTool !== "compare" && (
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <span className="text-slate-500 dark:text-slate-400 font-semibold">
+                      {isVi ? `Cỡ cọ: ${brushSize}px` : `Size: ${brushSize}px`}
+                    </span>
+                    <input
+                      type="range"
+                      min={8}
+                      max={80}
+                      value={brushSize}
+                      onChange={(e) => setBrushSize(Number(e.target.value))}
+                      className="w-24 accent-teal-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleUndoBrush}
+                      disabled={undoCount === 0}
+                      className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 flex items-center gap-1 font-semibold cursor-pointer"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                      <span>{isVi ? "Hoàn tác" : "Undo"}</span>
+                    </button>
                   </div>
-                </div>
-
-                <span className="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] font-bold uppercase pointer-events-none">
-                  {isVi ? "Ảnh gốc" : "Before"}
-                </span>
-                <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-teal-600/90 text-white text-[10px] font-bold uppercase pointer-events-none">
-                  {isVi ? "Đã xóa nền" : "After"}
-                </span>
+                )}
               </div>
+
+              {canvasTool === "compare" ? (
+                <div
+                  ref={compareBoxRef}
+                  onPointerDown={(e) => {
+                    setIsDraggingSplit(true);
+                    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+                    updateSplitFromClientX(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    if (isDraggingSplit) updateSplitFromClientX(e.clientX);
+                  }}
+                  onPointerUp={() => setIsDraggingSplit(false)}
+                  onPointerCancel={() => setIsDraggingSplit(false)}
+                  className="relative w-full rounded-xl overflow-hidden select-none touch-none cursor-ew-resize border border-slate-200 dark:border-slate-800 flex items-center justify-center bg-slate-100 dark:bg-slate-900"
+                >
+                  <div className="relative w-full flex items-center justify-center" style={backdropStyle}>
+                    <img
+                      src={cutoutUrl}
+                      alt="Background Removed"
+                      className="max-h-[520px] w-full object-contain block pointer-events-none"
+                    />
+                  </div>
+
+                  <div
+                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                    style={{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }}
+                  >
+                    <img
+                      src={originalUrl}
+                      alt="Original"
+                      className="max-h-[520px] w-full object-contain block"
+                    />
+                  </div>
+
+                  <div
+                    className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.6)] pointer-events-none"
+                    style={{ left: `${splitPos}%` }}
+                  >
+                    <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-9 w-9 rounded-full bg-white text-slate-800 shadow-lg border border-slate-200 flex items-center justify-center text-xs font-black">
+                      ⇄
+                    </div>
+                  </div>
+
+                  <span className="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] font-bold uppercase pointer-events-none">
+                    {isVi ? "Ảnh gốc" : "Before"}
+                  </span>
+                  <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-teal-600/90 text-white text-[10px] font-bold uppercase pointer-events-none">
+                    {isVi ? "Đã xóa nền" : "After"}
+                  </span>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div
+                    className="relative w-full rounded-xl overflow-hidden border-2 border-teal-500/70 flex items-center justify-center"
+                    style={backdropStyle}
+                  >
+                    <canvas
+                      ref={editCanvasRef}
+                      onPointerDown={handleBrushDown}
+                      onPointerMove={handleBrushMove}
+                      onPointerUp={handleBrushUp}
+                      onPointerCancel={handleBrushUp}
+                      className="max-h-[520px] max-w-full w-auto h-auto block touch-none select-none cursor-crosshair"
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-400 text-center">
+                    {canvasTool === "restore"
+                      ? isVi
+                        ? "Tô lên vùng bị AI xóa lẹm để khôi phục lại chi tiết từ ảnh gốc."
+                        : "Paint over areas eaten by AI to restore pixels from the original image."
+                      : isVi
+                      ? "Tô lên vùng nền còn sót lại để xóa trong suốt."
+                      : "Paint over remaining background areas to erase them."}
+                  </p>
+                </div>
+              )}
             </div>
 
-            {/* Backdrop Replacer + Export */}
+            {/* Right: Backdrop Replacer + Compact Download Dropdown */}
             <div className="lg:col-span-5 space-y-4">
               <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
                 <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
@@ -684,33 +953,69 @@ export default function BackgroundRemover() {
                 )}
               </div>
 
+              {/* Compact Download Dropdown + Copy */}
               <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
                 <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400">
                   {isVi ? "Tải xuống & Sao chép" : "Download & Copy"}
                 </span>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleDownload("png")}
-                    className="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>PNG</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownload("webp")}
-                    className="py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>WebP</span>
-                  </button>
+
+                <div className="flex items-center gap-2">
+                  {/* Unified Download Dropdown */}
+                  <div ref={downloadMenuRef} className="relative flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsDownloadMenuOpen((v) => !v)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-sm"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>{isVi ? "Tải xuống ảnh" : "Download Image"}</span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform ${isDownloadMenuOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+
+                    {isDownloadMenuOpen && (
+                      <div className="absolute left-0 right-0 mt-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-30">
+                        <button
+                          type="button"
+                          onClick={() => void handleDownload("png")}
+                          className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/80 flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="font-bold text-slate-800 dark:text-slate-100">PNG</span>
+                          <span className="text-[11px] text-slate-400">
+                            {isVi ? "Nền trong suốt, chất lượng gốc" : "Transparent, lossless"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownload("webp")}
+                          className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/80 flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="font-bold text-slate-800 dark:text-slate-100">WebP</span>
+                          <span className="text-[11px] text-slate-400">
+                            {isVi ? "Nền trong suốt, dung lượng nhẹ" : "Transparent, compact"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownload("jpg")}
+                          className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/80 flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="font-bold text-slate-800 dark:text-slate-100">JPG</span>
+                          <span className="text-[11px] text-slate-400">
+                            {isVi ? "Nền đặc, tương thích mọi nơi" : "Solid backdrop, universal"}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => void handleCopyImage()}
-                    className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer flex-shrink-0"
                   >
-                    {copiedImg ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedImg ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
                     <span>{copiedImg ? (isVi ? "Đã chép" : "Copied") : isVi ? "Chép" : "Copy"}</span>
                   </button>
                 </div>

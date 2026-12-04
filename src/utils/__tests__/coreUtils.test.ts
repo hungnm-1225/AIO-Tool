@@ -12,6 +12,7 @@ import { parseRoute } from "../navigation";
 import { buildQrPayload, buildVietQrPayload, crc16Ccitt, parseScannedQr } from "../qrPayload";
 import { decodeRgbaMultiPass } from "../qrDecoder";
 import { filterOcrLines, normalizeOcrCodeConfusions } from "../ocrProcessor";
+import { fillEnclosedInteriorHoles } from "../bgRefine";
 import QRCode from "qrcode";
 
 describe("formatters.ts", () => {
@@ -236,5 +237,48 @@ describe("ocrProcessor.ts (Anti-QR & Noise Filtering)", () => {
     expect(normalizeOcrCodeConfusions("Số tài khoản: 0IMMTTT005385136\n6", qr)).toBe(
       "Số tài khoản: 01MMTTT0053851366"
     );
+  });
+});
+
+describe("bgRefine.ts (Auto Interior Hole Restore)", () => {
+  it("restores enclosed transparent holes inside subject while preserving exterior background", () => {
+    const w = 20;
+    const h = 20;
+    const orig = new Uint8ClampedArray(w * h * 4);
+    const cutout = new Uint8ClampedArray(w * h * 4);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4;
+        // Original: white disk inside red box on white background
+        orig[p] = 240;
+        orig[p + 1] = 240;
+        orig[p + 2] = 240;
+        orig[p + 3] = 255;
+
+        const insideSubject = x >= 4 && x <= 15 && y >= 4 && y <= 15;
+        const eatenWhiteHole = x >= 8 && x <= 10 && y >= 8 && y <= 10;
+        if (insideSubject && !eatenWhiteHole) {
+          cutout[p] = 200;
+          cutout[p + 1] = 30;
+          cutout[p + 2] = 30;
+          cutout[p + 3] = 255;
+        } else {
+          cutout[p + 3] = 0; // transparent
+        }
+      }
+    }
+
+    const { rgba, filledPixels } = fillEnclosedInteriorHoles(orig, cutout, w, h, {
+      maxHoleAreaRatio: 0.05,
+    });
+    // 3x3 = 9 enclosed interior pixels should be restored
+    expect(filledPixels).toBe(9);
+    // Exterior corner remains transparent
+    expect(rgba[3]).toBe(0);
+    // Center of eaten white disk is restored opaque from original
+    const centerIdx = (9 * w + 9) * 4;
+    expect(rgba[centerIdx + 3]).toBe(255);
+    expect(rgba[centerIdx]).toBe(240);
   });
 });

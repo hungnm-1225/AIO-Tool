@@ -355,14 +355,14 @@ export default function BackgroundRemover() {
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6">
-        {/* ═══ STAGE 1: CHƯA CÓ ẢNH — CHỈ HIỂN THỊ KHU VỰC UPLOAD / DÁN / URL ═══ */}
+        {/* ═══ STAGE 1: CHƯA CÓ ẢNH — TRÀN FULL WIDTH MAIN CONTENT ═══ */}
         {stage === "upload" && (
-          <div className="w-full max-w-3xl mx-auto space-y-4 pt-2 sm:pt-6">
+          <div className="w-full space-y-4">
             <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
               <div
                 {...dropzoneProps}
                 onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-10 sm:p-14 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                className={`border-2 border-dashed rounded-2xl p-10 sm:p-16 min-h-[340px] flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
                   isDragging
                     ? "border-teal-500 bg-teal-50/70 dark:bg-teal-950/30"
                     : "border-slate-300 dark:border-slate-700 hover:border-teal-400 bg-slate-50/60 dark:bg-[#0B0F1A]/60"

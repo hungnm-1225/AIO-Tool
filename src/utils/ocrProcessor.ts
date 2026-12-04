@@ -1,8 +1,10 @@
-// Smart OCR pre-processing & post-processing utilities:
+// Smart OCR pre-processing & post-processing utilities (zero-config automatic pipeline):
+// - Automatic QR-code detection & masking via jsQR so QR dots never turn into OCR garbage
 // - Crop support (normalized 0..1 rect)
-// - Auto dark-background detection & inversion (for neon banners / dark-mode screenshots)
-// - Optional contrast/sharpen enhancement
-// - Word & line confidence filtering to strip QR-code / logo / graphic garbage
+// - Auto dark-background detection & inversion (for dark banners / dark-mode screenshots)
+// - Built-in word & line confidence filtering to strip low-confidence graphic noise
+
+import jsQR from "jsqr";
 
 export interface CropRect {
   x: number; // 0..1
@@ -80,6 +82,46 @@ export async function prepareImageForOcr(
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+
+    // Auto-detect and mask QR code regions so Tesseract never tries to read QR dots as garbage text
+    try {
+      const scanScale = Math.min(1, 800 / Math.max(w, h));
+      const swScan = Math.max(1, Math.round(w * scanScale));
+      const shScan = Math.max(1, Math.round(h * scanScale));
+      const scanCanvas = document.createElement("canvas");
+      scanCanvas.width = swScan;
+      scanCanvas.height = shScan;
+      const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
+      if (scanCtx) {
+        scanCtx.drawImage(canvas, 0, 0, swScan, shScan);
+        const scanData = scanCtx.getImageData(0, 0, swScan, shScan);
+        const qrFound = jsQR(scanData.data, swScan, shScan, { inversionAttempts: "attemptBoth" });
+        if (qrFound?.location) {
+          const loc = qrFound.location;
+          const xs = [
+            loc.topLeftCorner.x,
+            loc.topRightCorner.x,
+            loc.bottomLeftCorner.x,
+            loc.bottomRightCorner.x,
+          ].map((v) => v / scanScale);
+          const ys = [
+            loc.topLeftCorner.y,
+            loc.topRightCorner.y,
+            loc.bottomLeftCorner.y,
+            loc.bottomRightCorner.y,
+          ].map((v) => v / scanScale);
+          const pad = Math.max(6, Math.round((Math.max(...xs) - Math.min(...xs)) * 0.06));
+          const rx = Math.max(0, Math.floor(Math.min(...xs) - pad));
+          const ry = Math.max(0, Math.floor(Math.min(...ys) - pad));
+          const rw = Math.min(w - rx, Math.ceil(Math.max(...xs) - Math.min(...xs) + pad * 2));
+          const rh = Math.min(h - ry, Math.ceil(Math.max(...ys) - Math.min(...ys) + pad * 2));
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(rx, ry, rw, rh);
+        }
+      }
+    } catch {
+      // ignore QR masking errors
+    }
 
     const imgData = ctx.getImageData(0, 0, w, h);
     const d = imgData.data;

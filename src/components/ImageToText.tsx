@@ -8,6 +8,13 @@ import {
   fetchImageFileFromUrl,
 } from "../utils/imageSourceHelper";
 import {
+  CropRect,
+  OcrLineItem,
+  extractOcrLinesFromBlocks,
+  filterOcrLines,
+  prepareImageForOcr,
+} from "../utils/ocrProcessor";
+import {
   ScanText,
   Upload,
   Link2,
@@ -20,6 +27,9 @@ import {
   Image as ImageIcon,
   RotateCcw,
   Languages,
+  Crop,
+  Filter,
+  X,
 } from "lucide-react";
 
 const OCR_LANGUAGES = [
@@ -31,60 +41,7 @@ const OCR_LANGUAGES = [
   { code: "chi_sim", labelVi: "Tiếng Trung Giản Thể (简体中文)", labelEn: "Chinese Simplified (简体中文)" },
 ];
 
-/**
- * Normalizes any browser-decodable image (PNG, JPG, WebP, AVIF, BMP, GIF, SVG)
- * into a clean PNG Blob for Tesseract, with optional contrast enhancement & upscaling.
- */
-async function prepareImageForOcr(file: File, enhanceContrast: boolean): Promise<Blob> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error("Cannot decode image"));
-      i.src = url;
-    });
-
-    const natW = img.naturalWidth || img.width;
-    const natH = img.naturalHeight || img.height;
-    // Upscale tiny screenshots for much better OCR accuracy; cap huge photos at 2400px
-    let scale = 1;
-    if (Math.max(natW, natH) < 900) scale = Math.min(2, 1200 / Math.max(natW, natH));
-    else if (Math.max(natW, natH) > 2400) scale = 2400 / Math.max(natW, natH);
-
-    const w = Math.max(1, Math.round(natW * scale));
-    const h = Math.max(1, Math.round(natH * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return file;
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(img, 0, 0, w, h);
-
-    if (enhanceContrast) {
-      const imgData = ctx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const contrast = 1.35;
-      const intercept = 128 * (1 - contrast);
-      for (let i = 0; i < d.length; i += 4) {
-        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        const v = Math.max(0, Math.min(255, gray * contrast + intercept));
-        d[i] = v;
-        d[i + 1] = v;
-        d[i + 2] = v;
-      }
-      ctx.putImageData(imgData, 0, 0);
-    }
-
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
-    return blob || file;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
+type ScanMode = "document" | "poster";
 
 export default function ImageToText() {
   const { lang } = useI18n();
@@ -95,13 +52,28 @@ export default function ImageToText() {
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [isLoadingUrl, setIsLoadingUrl] = useState(false);
 
+  // OCR settings
   const [ocrLang, setOcrLang] = useState("vie+eng");
+  const [scanMode, setScanMode] = useState<ScanMode>("document");
+  const [autoInvertDark, setAutoInvertDark] = useState(true);
   const [enhanceContrast, setEnhanceContrast] = useState(false);
+  const [minConfidence, setMinConfidence] = useState(55);
+
+  // Crop region selection (normalized 0..1)
+  const [cropMode, setCropMode] = useState(false);
+  const [cropRect, setCropRect] = useState<CropRect | null>(null);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  // OCR execution & structured results
   const [isRecognizing, setIsRecognizing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState("");
+  const [rawLines, setRawLines] = useState<OcrLineItem[]>([]);
   const [extractedText, setExtractedText] = useState("");
   const [confidence, setConfidence] = useState<number | null>(null);
+  const [droppedCount, setDroppedCount] = useState(0);
+  const [wasAutoInverted, setWasAutoInverted] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -112,6 +84,17 @@ export default function ImageToText() {
     };
   }, [previewUrl]);
 
+  // Re-filter extracted lines instantaneously when user adjusts noise slider
+  useEffect(() => {
+    if (rawLines.length === 0) return;
+    const filtered = filterOcrLines(rawLines, minConfidence);
+    setExtractedText(filtered.text);
+    setDroppedCount(filtered.droppedLines);
+    if (filtered.avgConfidence > 0) {
+      setConfidence(filtered.avgConfidence);
+    }
+  }, [rawLines, minConfidence]);
+
   const handleSelectFile = useCallback(
     (file: File) => {
       setPreviewUrl((prev) => {
@@ -119,9 +102,16 @@ export default function ImageToText() {
         return URL.createObjectURL(file);
       });
       setImageFile(file);
+      setCropRect(null);
+      setCropMode(false);
+      setRawLines([]);
       setConfidence(null);
+      setDroppedCount(0);
+      setWasAutoInverted(false);
       toast.info(
-        isVi ? `Đã nạp ảnh: ${file.name} — bấm "Nhận Diện Chữ" để quét.` : `Loaded: ${file.name} — click Recognize Text.`
+        isVi
+          ? `Đã nạp ảnh: ${file.name} — bấm "Nhận Diện Chữ" hoặc khoanh vùng cần đọc.`
+          : `Loaded: ${file.name} — click Extract Text or draw a crop region.`
       );
     },
     [isVi]
@@ -163,6 +153,47 @@ export default function ImageToText() {
     lang,
   });
 
+  // Pointer helpers for drawing crop rectangle over the image
+  const getNormalizedPoint = (clientX: number, clientY: number) => {
+    const el = imgRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+    };
+  };
+
+  const handleCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!cropMode) return;
+    e.stopPropagation();
+    const pt = getNormalizedPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    setDragStart(pt);
+    setCropRect({ x: pt.x, y: pt.y, w: 0, h: 0 });
+  };
+
+  const handleCropPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!cropMode || !dragStart) return;
+    const pt = getNormalizedPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    const x = Math.min(dragStart.x, pt.x);
+    const y = Math.min(dragStart.y, pt.y);
+    const w = Math.abs(pt.x - dragStart.x);
+    const h = Math.abs(pt.y - dragStart.y);
+    setCropRect({ x, y, w, h });
+  };
+
+  const handleCropPointerUp = () => {
+    if (!dragStart) return;
+    setDragStart(null);
+    if (cropRect && (cropRect.w < 0.03 || cropRect.h < 0.03)) {
+      setCropRect(null);
+    }
+  };
+
   const handleRunOcr = async () => {
     if (!imageFile) {
       toast.warning(isVi ? "Vui lòng chọn, dán hoặc nhập link ảnh trước!" : "Please load an image first!");
@@ -170,14 +201,20 @@ export default function ImageToText() {
     }
     setIsRecognizing(true);
     setProgress(5);
-    setStatusText(isVi ? "Đang chuẩn bị ảnh..." : "Preparing image...");
+    setStatusText(isVi ? "Đang tiền xử lý ảnh (tối ưu độ nét & nền)..." : "Pre-processing image...");
 
+    let worker: any = null;
     try {
-      const preparedBlob = await prepareImageForOcr(imageFile, enhanceContrast);
+      const prepared = await prepareImageForOcr(imageFile, {
+        crop: cropRect && cropRect.w >= 0.03 && cropRect.h >= 0.03 ? cropRect : null,
+        enhanceContrast: enhanceContrast || scanMode === "poster",
+        autoInvertDark,
+      });
+      setWasAutoInverted(prepared.wasInverted);
       setStatusText(isVi ? "Đang khởi tạo bộ nhận diện OCR..." : "Initializing OCR engine...");
 
       const Tesseract = await import("tesseract.js");
-      const result = await Tesseract.recognize(preparedBlob, ocrLang, {
+      worker = await Tesseract.createWorker(ocrLang, Tesseract.OEM.LSTM_ONLY, {
         logger: (m: { status?: string; progress?: number }) => {
           if (typeof m.progress === "number") {
             setProgress(Math.max(5, Math.round(m.progress * 100)));
@@ -196,22 +233,57 @@ export default function ImageToText() {
         },
       });
 
-      const text = (result.data.text || "").trim();
-      setExtractedText(text);
-      setConfidence(typeof result.data.confidence === "number" ? Math.round(result.data.confidence) : null);
+      const psmMode =
+        scanMode === "poster" || prepared.isDarkBg
+          ? Tesseract.PSM.SPARSE_TEXT
+          : Tesseract.PSM.AUTO;
+
+      await worker.setParameters({
+        tessedit_pageseg_mode: psmMode,
+        preserve_interword_spaces: "1",
+      });
+
+      const result = await worker.recognize(prepared.blob, {}, { blocks: true });
+      const lines = extractOcrLinesFromBlocks(result.data.blocks);
+
+      if (lines.length > 0) {
+        setRawLines(lines);
+        const filtered = filterOcrLines(lines, minConfidence);
+        setExtractedText(filtered.text);
+        setDroppedCount(filtered.droppedLines);
+        setConfidence(
+          filtered.avgConfidence > 0
+            ? filtered.avgConfidence
+            : typeof result.data.confidence === "number"
+            ? Math.round(result.data.confidence)
+            : null
+        );
+      } else {
+        setRawLines([]);
+        setExtractedText((result.data.text || "").trim());
+        setConfidence(typeof result.data.confidence === "number" ? Math.round(result.data.confidence) : null);
+      }
+
       setProgress(100);
-      if (text) {
-        toast.success(isVi ? "Đã nhận diện văn bản thành công!" : "Text extracted successfully!");
+      if ((result.data.text || "").trim()) {
+        toast.success(isVi ? "Đã nhận diện văn bản xong!" : "Text extracted successfully!");
       } else {
         toast.info(
           isVi
-            ? "Không phát hiện thấy chữ trong ảnh. Hãy thử bật 'Tăng độ nét' hoặc đổi ngôn ngữ."
-            : "No text detected. Try enabling Contrast Enhancement or changing language."
+            ? "Không phát hiện thấy chữ rõ ràng. Hãy thử khoanh vùng chữ hoặc giảm mức lọc nhiễu."
+            : "No clear text detected. Try cropping the text area or lowering noise filter."
         );
       }
     } catch (err: any) {
       toast.error(err?.message || (isVi ? "Lỗi trong quá trình nhận diện chữ!" : "OCR recognition failed!"));
     } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch {
+          // ignore
+        }
+      }
       setIsRecognizing(false);
     }
   };
@@ -239,8 +311,13 @@ export default function ImageToText() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
     setImageFile(null);
+    setCropRect(null);
+    setCropMode(false);
+    setRawLines([]);
     setExtractedText("");
     setConfidence(null);
+    setDroppedCount(0);
+    setWasAutoInverted(false);
     setProgress(0);
     setStatusText("");
   };
@@ -263,8 +340,8 @@ export default function ImageToText() {
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
               {isVi
-                ? "Trích xuất chữ từ ảnh upload, ảnh sao chép (Ctrl+V) hoặc link ảnh bên ngoài (PNG, JPG, WebP, BMP, GIF, AVIF, SVG)."
-                : "Extract text from uploaded, clipboard-pasted (Ctrl+V), or external URL images (PNG, JPG, WebP, BMP, GIF, AVIF, SVG)."}
+                ? "Hỗ trợ Upload, Ctrl+V, Link URL — tự lọc rác mã QR/họa tiết, tự đảo màu nền tối & cho phép khoanh vùng cần đọc."
+                : "Upload, Ctrl+V or URL — auto-filters QR/graphic noise, auto-inverts dark banners & supports region cropping."}
             </p>
           </div>
         </div>
@@ -273,10 +350,10 @@ export default function ImageToText() {
       {/* Body — Full Width */}
       <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* LEFT: Image Input & Controls */}
+          {/* LEFT: Image Input, Region Crop & OCR Options */}
           <div className="lg:col-span-6 space-y-4">
             {/* External Image URL Bar */}
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
+            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-2.5">
               <label className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 <Link2 className="h-3.5 w-3.5 text-teal-500" />
                 <span>{isVi ? "Tải từ Link Ảnh bên ngoài (URL)" : "Load from External Image URL"}</span>
@@ -304,70 +381,130 @@ export default function ImageToText() {
               </div>
             </div>
 
-            {/* Dropzone / Preview */}
+            {/* Dropzone / Interactive Crop Preview */}
             <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <ImageIcon className="h-3.5 w-3.5 text-teal-500" />
                   <span>{isVi ? "Ảnh nguồn (Upload / Kéo thả / Ctrl+V)" : "Source Image (Upload / Drop / Ctrl+V)"}</span>
                 </span>
                 {imageFile && (
-                  <button
-                    type="button"
-                    onClick={handleClear}
-                    className="text-xs font-semibold text-rose-500 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>{isVi ? "Xóa ảnh" : "Clear"}</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCropMode((v) => !v)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 border cursor-pointer transition-all ${
+                        cropMode
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-teal-500"
+                      }`}
+                    >
+                      <Crop className="h-3.5 w-3.5" />
+                      <span>{cropMode ? (isVi ? "Đang khoanh vùng" : "Cropping") : isVi ? "Khoanh vùng chữ" : "Crop Region"}</span>
+                    </button>
+                    {cropRect && (
+                      <button
+                        type="button"
+                        onClick={() => setCropRect(null)}
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                        <span>{isVi ? "Bỏ vùng chọn" : "Clear crop"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleClear}
+                      className="text-xs font-semibold text-rose-500 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{isVi ? "Xóa" : "Clear"}</span>
+                    </button>
+                  </div>
                 )}
               </div>
 
-              <div
-                {...dropzoneProps}
-                onClick={() => fileInputRef.current?.click()}
-                className={`relative border-2 border-dashed rounded-xl transition-all cursor-pointer overflow-hidden flex flex-col items-center justify-center ${
-                  previewUrl ? "p-3 min-h-[260px]" : "p-8 min-h-[260px]"
-                } ${
-                  isDragging
-                    ? "border-teal-500 bg-teal-50/70 dark:bg-teal-950/30"
-                    : "border-slate-300 dark:border-slate-700 hover:border-teal-400 bg-slate-50/60 dark:bg-[#0B0F1A]/60"
-                }`}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={SUPPORTED_IMAGE_ACCEPT}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleSelectFile(f);
-                    e.target.value = "";
-                  }}
-                  className="hidden"
-                />
-                {previewUrl ? (
-                  <div className="w-full flex flex-col items-center gap-2">
-                    <img
-                      src={previewUrl}
-                      alt="OCR Source"
-                      className="max-h-[380px] w-auto object-contain rounded-lg shadow-xs"
-                    />
-                    <span className="text-[11px] font-mono text-slate-400">
-                      {imageFile?.name} ({((imageFile?.size || 0) / 1024).toFixed(1)} KB) — {isVi ? "Bấm để đổi ảnh khác" : "Click to replace"}
-                    </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={SUPPORTED_IMAGE_ACCEPT}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleSelectFile(f);
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+
+              {!previewUrl ? (
+                <div
+                  {...dropzoneProps}
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`border-2 border-dashed rounded-xl p-8 min-h-[260px] flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                    isDragging
+                      ? "border-teal-500 bg-teal-50/70 dark:bg-teal-950/30"
+                      : "border-slate-300 dark:border-slate-700 hover:border-teal-400 bg-slate-50/60 dark:bg-[#0B0F1A]/60"
+                  }`}
+                >
+                  <Upload className="h-10 w-10 text-teal-500 mb-2.5" />
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                    {isVi ? "Chọn ảnh, kéo thả hoặc bấm Ctrl+V để dán" : "Select image, drag & drop or press Ctrl+V"}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    PNG, JPG, JPEG, WebP, BMP, GIF, AVIF, SVG
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div
+                    {...(cropMode ? {} : dropzoneProps)}
+                    onClick={() => {
+                      if (!cropMode) fileInputRef.current?.click();
+                    }}
+                    className={`relative border-2 border-dashed rounded-xl p-3 flex items-center justify-center bg-slate-100/70 dark:bg-[#0B0F1A]/70 overflow-hidden ${
+                      cropMode
+                        ? "border-teal-500 cursor-crosshair select-none touch-none"
+                        : "border-slate-300 dark:border-slate-700 hover:border-teal-400 cursor-pointer"
+                    }`}
+                  >
+                    <div
+                      className="relative inline-block max-w-full"
+                      onPointerDown={handleCropPointerDown}
+                      onPointerMove={handleCropPointerMove}
+                      onPointerUp={handleCropPointerUp}
+                      onPointerCancel={handleCropPointerUp}
+                    >
+                      <img
+                        ref={imgRef}
+                        src={previewUrl}
+                        alt="OCR Source"
+                        draggable={false}
+                        className="max-h-[390px] w-auto object-contain rounded-lg block select-none"
+                      />
+                      {cropRect && cropRect.w > 0.01 && cropRect.h > 0.01 && (
+                        <div
+                          className="absolute border-2 border-teal-400 bg-teal-500/15 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)] pointer-events-none"
+                          style={{
+                            left: `${cropRect.x * 100}%`,
+                            top: `${cropRect.y * 100}%`,
+                            width: `${cropRect.w * 100}%`,
+                            height: `${cropRect.h * 100}%`,
+                          }}
+                        />
+                      )}
+                    </div>
                   </div>
-                ) : (
-                  <div className="text-center space-y-2">
-                    <Upload className="h-10 w-10 text-teal-500 mx-auto" />
-                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                      {isVi ? "Chọn ảnh, kéo thả hoặc bấm Ctrl+V để dán" : "Select image, drag & drop or press Ctrl+V"}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      PNG, JPG, JPEG, WebP, BMP, GIF, AVIF, SVG
-                    </p>
-                  </div>
-                )}
-              </div>
+                  <p className="text-[11px] text-slate-400 text-center">
+                    {cropMode
+                      ? isVi
+                        ? "Kéo chuột / ngón tay trên ảnh để khoanh đúng vùng chứa chữ (bỏ qua mã QR, logo, nền)."
+                        : "Drag across the image to select only the text area (skip QR codes & graphics)."
+                      : `${imageFile?.name} (${((imageFile?.size || 0) / 1024).toFixed(1)} KB) — ${
+                          isVi ? "Bấm vào ảnh để đổi, hoặc bật 'Khoanh vùng chữ' để chọn vùng cần đọc" : "Click image to replace, or enable Crop Region"
+                        }`}
+                  </p>
+                </div>
+              )}
 
               {/* OCR Options */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -389,14 +526,55 @@ export default function ImageToText() {
                   </select>
                 </div>
 
-                <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 self-end pb-2 cursor-pointer">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isVi ? "Loại ảnh cần đọc" : "Image Type"}
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setScanMode("document")}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                        scanMode === "document"
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      }`}
+                    >
+                      {isVi ? "Tài liệu / Chụp MH" : "Document / UI"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScanMode("poster")}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                        scanMode === "poster"
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      }`}
+                    >
+                      {isVi ? "Poster / Banner" : "Poster / Banner"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-700 dark:text-slate-300">
+                <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoInvertDark}
+                    onChange={(e) => setAutoInvertDark(e.target.checked)}
+                    className="rounded text-teal-600"
+                  />
+                  <span>{isVi ? "Tự đảo màu ảnh nền tối (chữ sáng)" : "Auto-invert dark backgrounds"}</span>
+                </label>
+                <label className="flex items-center gap-2 font-semibold cursor-pointer">
                   <input
                     type="checkbox"
                     checked={enhanceContrast}
                     onChange={(e) => setEnhanceContrast(e.target.checked)}
                     className="rounded text-teal-600"
                   />
-                  <span>{isVi ? "Tăng độ nét & tương phản (ảnh mờ/chụp giấy)" : "Enhance contrast (blurry/document photos)"}</span>
+                  <span>{isVi ? "Tăng độ nét (ảnh mờ)" : "Boost contrast (blurry)"}</span>
                 </label>
               </div>
 
@@ -427,53 +605,98 @@ export default function ImageToText() {
                 className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-md shadow-teal-600/20"
               >
                 {isRecognizing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                <span>{isRecognizing ? (isVi ? "Đang nhận diện..." : "Recognizing...") : isVi ? "Nhận Diện Chữ Ngay" : "Extract Text Now"}</span>
+                <span>
+                  {isRecognizing
+                    ? isVi
+                      ? "Đang nhận diện..."
+                      : "Recognizing..."
+                    : cropRect
+                    ? isVi
+                      ? "Nhận Diện Vùng Đã Chọn"
+                      : "Extract Selected Region"
+                    : isVi
+                    ? "Nhận Diện Chữ Ngay"
+                    : "Extract Text Now"}
+                </span>
               </button>
             </div>
           </div>
 
-          {/* RIGHT: Extracted Text Result */}
-          <div className="lg:col-span-6 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col min-h-[460px] lg:min-h-[600px]">
-            <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50 dark:bg-[#0B0F1A]/50 rounded-t-2xl">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-bold uppercase text-teal-600 dark:text-teal-400">
-                  {isVi ? "Văn bản nhận diện được" : "Extracted Text"}
-                </span>
-                {confidence !== null && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-bold">
-                    {isVi ? `Độ tin cậy: ${confidence}%` : `Confidence: ${confidence}%`}
+          {/* RIGHT: Extracted Text Result + Realtime Noise Filter */}
+          <div className="lg:col-span-6 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col min-h-[480px] lg:min-h-[640px]">
+            <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800/80 space-y-3 bg-slate-50/50 dark:bg-[#0B0F1A]/50 rounded-t-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-mono font-bold uppercase text-teal-600 dark:text-teal-400">
+                    {isVi ? "Văn bản nhận diện được" : "Extracted Text"}
                   </span>
-                )}
-              </div>
+                  {confidence !== null && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-bold">
+                      {isVi ? `Độ tin cậy: ${confidence}%` : `Confidence: ${confidence}%`}
+                    </span>
+                  )}
+                  {wasAutoInverted && (
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono font-bold">
+                      {isVi ? "Đã đảo nền tối" : "Dark Inverted"}
+                    </span>
+                  )}
+                </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleCopy()}
-                  disabled={!extractedText}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copied ? (isVi ? "Đã chép" : "Copied") : isVi ? "Sao chép" : "Copy"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadTxt}
-                  disabled={!extractedText}
-                  className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>.TXT</span>
-                </button>
-                {extractedText && (
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setExtractedText("")}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                    title={isVi ? "Xóa kết quả" : "Clear result"}
+                    onClick={() => void handleCopy()}
+                    disabled={!extractedText}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copied ? (isVi ? "Đã chép" : "Copied") : isVi ? "Sao chép" : "Copy"}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTxt}
+                    disabled={!extractedText}
+                    className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>.TXT</span>
+                  </button>
+                  {extractedText && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRawLines([]);
+                        setExtractedText("");
+                        setDroppedCount(0);
+                      }}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      title={isVi ? "Xóa kết quả" : "Clear result"}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Realtime Noise / Garbage Filter Slider */}
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                <span className="font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                  <Filter className="h-3.5 w-3.5 text-teal-500" />
+                  <span>{isVi ? `Lọc ký tự rác (≥ ${minConfidence}%):` : `Noise Filter (≥ ${minConfidence}%):`}</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={85}
+                  step={5}
+                  value={minConfidence}
+                  onChange={(e) => setMinConfidence(Number(e.target.value))}
+                  className="flex-1 min-w-[120px] accent-teal-600"
+                />
+                {droppedCount > 0 && (
+                  <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400 font-semibold">
+                    {isVi ? `Đã loại ${droppedCount} dòng nhiễu` : `Filtered ${droppedCount} noisy lines`}
+                  </span>
                 )}
               </div>
             </div>
@@ -483,8 +706,8 @@ export default function ImageToText() {
               onChange={(e) => setExtractedText(e.target.value)}
               placeholder={
                 isVi
-                  ? "Kết quả nhận diện chữ sẽ hiển thị tại đây. Bạn có thể chỉnh sửa trực tiếp, sao chép hoặc tải xuống file .txt..."
-                  : "Extracted text will appear here. You can edit directly, copy, or download as .txt..."
+                  ? "Kết quả nhận diện chữ sẽ hiển thị tại đây. Mẹo: nếu ảnh có mã QR hoặc nhiều hình nền phức tạp, hãy dùng nút 'Khoanh vùng chữ' hoặc kéo thanh 'Lọc ký tự rác' để loại bỏ hoàn toàn chữ nhiễu..."
+                  : "Extracted text will appear here. Tip: for images with QR codes or busy backgrounds, use 'Crop Region' or adjust the Noise Filter slider..."
               }
               className="flex-1 w-full p-4 bg-transparent text-slate-800 dark:text-slate-100 text-sm leading-relaxed resize-none focus:outline-none font-sans"
             />

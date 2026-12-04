@@ -20,6 +20,7 @@ import {
   Image as ImageIcon,
   Palette,
   SlidersHorizontal,
+  RefreshCw,
 } from "lucide-react";
 
 type BackdropMode = "transparent" | "solid" | "gradient" | "image";
@@ -101,9 +102,21 @@ export default function BackgroundRemover() {
       return null;
     });
     setSourceFile(file);
+    setBackdropMode("transparent");
     setProgress(0);
     setStatusText("");
   }, []);
+
+  const handleResetAll = () => {
+    if (originalUrl) URL.revokeObjectURL(originalUrl);
+    if (cutoutUrl) URL.revokeObjectURL(cutoutUrl);
+    setOriginalUrl(null);
+    setCutoutUrl(null);
+    setSourceFile(null);
+    setImageUrlInput("");
+    setProgress(0);
+    setStatusText("");
+  };
 
   const handleLoadFromUrl = async () => {
     if (!imageUrlInput.trim()) {
@@ -143,13 +156,14 @@ export default function BackgroundRemover() {
   });
 
   const handleRemoveBg = async () => {
-    if (!sourceFile) {
-      toast.warning(isVi ? "Vui lòng chọn, dán hoặc nhập link ảnh trước!" : "Please load an image first!");
-      return;
-    }
+    if (!sourceFile) return;
     setIsProcessing(true);
     setProgress(5);
-    setStatusText(isVi ? "Đang tải mô hình AI tách nền (lần đầu mất vài giây)..." : "Loading AI segmentation model...");
+    setStatusText(
+      isVi
+        ? "Đang tải mô hình AI tách nền (lần đầu mất vài giây)..."
+        : "Loading AI segmentation model..."
+    );
 
     try {
       const { removeBackground } = await import("@imgly/background-removal");
@@ -168,7 +182,11 @@ export default function BackgroundRemover() {
                 : "Downloading AI model (cached for future runs)..."
             );
           } else if (key.includes("compute")) {
-            setStatusText(isVi ? "Đang phân tách chủ thể và xóa nền..." : "Segmenting subject & removing background...");
+            setStatusText(
+              isVi
+                ? "Đang phân tách chủ thể và xóa nền..."
+                : "Segmenting subject & removing background..."
+            );
           }
         },
       });
@@ -192,7 +210,6 @@ export default function BackgroundRemover() {
     }
   };
 
-  // Composite cutout with selected backdrop onto an offscreen canvas
   const buildCompositeCanvas = async (): Promise<HTMLCanvasElement> => {
     if (!cutoutUrl) throw new Error("No cutout image");
     const fgImg = await loadHtmlImage(cutoutUrl);
@@ -216,7 +233,6 @@ export default function BackgroundRemover() {
       ctx.fillRect(0, 0, w, h);
     } else if (backdropMode === "image" && bgPhotoUrl) {
       const bgImg = await loadHtmlImage(bgPhotoUrl);
-      // Cover-fit background photo
       const scale = Math.max(w / bgImg.width, h / bgImg.height);
       const dw = bgImg.width * scale;
       const dh = bgImg.height * scale;
@@ -253,7 +269,7 @@ export default function BackgroundRemover() {
       if (!blob) throw new Error("Copy failed");
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       setCopiedImg(true);
-      toast.success(isVi ? "Đã sao chép ảnh đã tách nền vào clipboard!" : "Cutout image copied to clipboard!");
+      toast.success(isVi ? "Đã sao chép ảnh đã tách nền vào clipboard!" : "Cutout image copied!");
       setTimeout(() => setCopiedImg(false), 1800);
     } catch {
       toast.error(isVi ? "Trình duyệt chặn sao chép ảnh trực tiếp. Hãy dùng nút tải PNG." : "Clipboard image copy blocked.");
@@ -277,15 +293,21 @@ export default function BackgroundRemover() {
       : backdropMode === "image" && bgPhotoUrl
       ? { backgroundImage: `url(${bgPhotoUrl})`, backgroundSize: "cover", backgroundPosition: "center" }
       : {
-          backgroundImage:
-            "repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%)",
+          backgroundImage: "repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%)",
           backgroundSize: "18px 18px",
         };
+
+  // 3-stage workflow: "upload" -> "ready" -> "done"
+  const stage: "upload" | "ready" | "done" = !originalUrl
+    ? "upload"
+    : !cutoutUrl
+    ? "ready"
+    : "done";
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-[#0B0F1A]">
       {/* Header */}
-      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-4 py-3 md:px-6 md:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-shrink-0">
+      <div className="bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800/80 px-4 py-3 md:px-6 md:py-4 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
         <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
           <div className="flex-shrink-0 h-8 w-8 md:h-10 md:w-10 rounded-xl bg-teal-600 flex items-center justify-center text-white shadow-md shadow-teal-600/20">
             <Eraser className="h-4 w-4 md:h-5 md:w-5" />
@@ -297,187 +319,132 @@ export default function BackgroundRemover() {
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
               {isVi
                 ? "Tách nền thông minh ngay trên trình duyệt như remove.bg — đổi nền màu/gradient/ảnh & xuất PNG trong suốt."
-                : "Client-side AI background removal like remove.bg — replace with solid/gradient/photo backdrop & export transparent PNG."}
+                : "Client-side AI background removal like remove.bg — replace backdrop & export transparent PNG."}
             </p>
           </div>
         </div>
+
+        {/* Compact Reset action only when an image is loaded */}
+        {stage !== "upload" && (
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={handleResetAll}
+              disabled={isProcessing}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>{isVi ? "Tách ảnh mới" : "New Image"}</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Body — Full Width */}
+      {/* Hidden File Input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={SUPPORTED_IMAGE_ACCEPT}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleSelectFile(f);
+          e.target.value = "";
+        }}
+        className="hidden"
+      />
+
+      {/* Body */}
       <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* LEFT: Workspace Canvas & Before/After Slider */}
-          <div className="lg:col-span-7 space-y-4">
-            {/* External URL Bar */}
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-2.5">
-              <label className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <Link2 className="h-3.5 w-3.5 text-teal-500" />
-                <span>{isVi ? "Hoặc nạp từ Link Ảnh bên ngoài (URL)" : "Or Load from External Image URL"}</span>
-              </label>
+        {/* ═══ STAGE 1: CHƯA CÓ ẢNH — CHỈ HIỂN THỊ KHU VỰC UPLOAD / DÁN / URL ═══ */}
+        {stage === "upload" && (
+          <div className="w-full max-w-3xl mx-auto space-y-4 pt-2 sm:pt-6">
+            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
+              <div
+                {...dropzoneProps}
+                onClick={() => fileInputRef.current?.click()}
+                className={`border-2 border-dashed rounded-2xl p-10 sm:p-14 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                  isDragging
+                    ? "border-teal-500 bg-teal-50/70 dark:bg-teal-950/30"
+                    : "border-slate-300 dark:border-slate-700 hover:border-teal-400 bg-slate-50/60 dark:bg-[#0B0F1A]/60"
+                }`}
+              >
+                <div className="h-14 w-14 rounded-2xl bg-teal-100 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4">
+                  <Upload className="h-7 w-7" />
+                </div>
+                <p className="text-base font-bold text-slate-800 dark:text-slate-100">
+                  {isVi ? "Chọn ảnh, kéo thả hoặc bấm Ctrl+V để dán" : "Select image, drag & drop or press Ctrl+V"}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                  PNG, JPG, JPEG, WebP, BMP, AVIF — {isVi ? "Xử lý AI 100% riêng tư trên máy bạn" : "100% private local AI"}
+                </p>
+              </div>
+
+              <div className="relative flex items-center">
+                <div className="flex-1 border-t border-slate-200 dark:border-slate-800" />
+                <span className="px-3 text-[11px] font-semibold text-slate-400 uppercase">
+                  {isVi ? "Hoặc nạp từ Link Ảnh (URL)" : "Or load from Image URL"}
+                </span>
+                <div className="flex-1 border-t border-slate-200 dark:border-slate-800" />
+              </div>
+
               <div className="flex gap-2">
-                <input
-                  type="url"
-                  value={imageUrlInput}
-                  onChange={(e) => setImageUrlInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleLoadFromUrl();
-                  }}
-                  placeholder="https://example.com/portrait.jpg"
-                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F1A] text-slate-800 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-                />
+                <div className="relative flex-1">
+                  <Link2 className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="url"
+                    value={imageUrlInput}
+                    onChange={(e) => setImageUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void handleLoadFromUrl();
+                    }}
+                    placeholder="https://example.com/portrait.jpg"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F1A] text-slate-800 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => void handleLoadFromUrl()}
                   disabled={isLoadingUrl}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors flex-shrink-0"
+                  className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors flex-shrink-0"
                 >
                   {isLoadingUrl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                   <span>{isVi ? "Tải ảnh" : "Load"}</span>
                 </button>
               </div>
             </div>
+          </div>
+        )}
 
-            {/* Dropzone / Interactive Before-After Compare */}
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-4">
+        {/* ═══ STAGE 2: ĐÃ NẠP ẢNH — CHỈ HIỂN THỊ ẢNH GỐC + BƯỚC CHỌN MODEL & XÓA NỀN ═══ */}
+        {stage === "ready" && originalUrl && (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <ImageIcon className="h-3.5 w-3.5 text-teal-500" />
-                  <span>
-                    {cutoutUrl
-                      ? isVi
-                        ? "Kéo thanh trượt để so sánh Trước / Sau"
-                        : "Drag slider to compare Before / After"
-                      : isVi
-                      ? "Khung Ảnh (Upload / Kéo thả / Ctrl+V)"
-                      : "Image Canvas (Upload / Drop / Ctrl+V)"}
-                  </span>
+                  <span>{sourceFile?.name || (isVi ? "Ảnh đã chọn" : "Selected Image")}</span>
                 </span>
-                <div className="flex items-center gap-2">
-                  {originalUrl && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
-                    >
-                      {isVi ? "Đổi ảnh" : "Change"}
-                    </button>
-                  )}
-                  {originalUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (originalUrl) URL.revokeObjectURL(originalUrl);
-                        if (cutoutUrl) URL.revokeObjectURL(cutoutUrl);
-                        setOriginalUrl(null);
-                        setCutoutUrl(null);
-                        setSourceFile(null);
-                      }}
-                      className="text-xs font-semibold text-rose-500 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>{isVi ? "Xóa" : "Clear"}</span>
-                    </button>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={handleResetAll}
+                  disabled={isProcessing}
+                  className="text-xs font-semibold text-rose-500 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{isVi ? "Chọn ảnh khác" : "Change"}</span>
+                </button>
               </div>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={SUPPORTED_IMAGE_ACCEPT}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleSelectFile(f);
-                  e.target.value = "";
-                }}
-                className="hidden"
-              />
+              <div className="w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex items-center justify-center p-3">
+                <img
+                  src={originalUrl}
+                  alt="Original Preview"
+                  className="max-h-[520px] w-auto object-contain rounded-lg"
+                />
+              </div>
 
-              {!originalUrl ? (
-                <div
-                  {...dropzoneProps}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-xl p-10 min-h-[340px] flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
-                    isDragging
-                      ? "border-teal-500 bg-teal-50/70 dark:bg-teal-950/30"
-                      : "border-slate-300 dark:border-slate-700 hover:border-teal-400 bg-slate-50/60 dark:bg-[#0B0F1A]/60"
-                  }`}
-                >
-                  <Upload className="h-11 w-11 text-teal-500 mb-3" />
-                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                    {isVi ? "Chọn ảnh, kéo thả hoặc bấm Ctrl+V để dán" : "Select image, drag & drop or press Ctrl+V"}
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    PNG, JPG, JPEG, WebP, BMP, AVIF — {isVi ? "Xử lý 100% riêng tư trên máy bạn" : "100% private local AI"}
-                  </p>
-                </div>
-              ) : cutoutUrl ? (
-                /* Before / After Interactive Comparison */
-                <div
-                  ref={compareBoxRef}
-                  onPointerDown={(e) => {
-                    setIsDraggingSplit(true);
-                    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-                    updateSplitFromClientX(e.clientX);
-                  }}
-                  onPointerMove={(e) => {
-                    if (isDraggingSplit) updateSplitFromClientX(e.clientX);
-                  }}
-                  onPointerUp={() => setIsDraggingSplit(false)}
-                  onPointerCancel={() => setIsDraggingSplit(false)}
-                  className="relative w-full rounded-xl overflow-hidden select-none touch-none cursor-ew-resize border border-slate-200 dark:border-slate-800 flex items-center justify-center bg-slate-100 dark:bg-slate-900"
-                >
-                  {/* Base layer: Cutout over chosen backdrop */}
-                  <div className="relative w-full flex items-center justify-center" style={backdropStyle}>
-                    <img
-                      src={cutoutUrl}
-                      alt="Background Removed"
-                      className="max-h-[480px] w-full object-contain block pointer-events-none"
-                    />
-                  </div>
-
-                  {/* Top clipped layer: Original image */}
-                  <div
-                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
-                    style={{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }}
-                  >
-                    <img
-                      src={originalUrl}
-                      alt="Original"
-                      className="max-h-[480px] w-full object-contain block"
-                    />
-                  </div>
-
-                  {/* Divider handle */}
-                  <div
-                    className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.6)] pointer-events-none"
-                    style={{ left: `${splitPos}%` }}
-                  >
-                    <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-9 w-9 rounded-full bg-white text-slate-800 shadow-lg border border-slate-200 flex items-center justify-center text-xs font-black">
-                      ⇄
-                    </div>
-                  </div>
-
-                  <span className="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] font-bold uppercase pointer-events-none">
-                    {isVi ? "Ảnh gốc" : "Before"}
-                  </span>
-                  <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-teal-600/90 text-white text-[10px] font-bold uppercase pointer-events-none">
-                    {isVi ? "Đã xóa nền" : "After"}
-                  </span>
-                </div>
-              ) : (
-                <div className="relative w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex items-center justify-center p-3">
-                  <img
-                    src={originalUrl}
-                    alt="Original Preview"
-                    className="max-h-[460px] w-auto object-contain rounded-lg"
-                  />
-                </div>
-              )}
-
-              {/* Progress */}
               {isProcessing && (
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-teal-600 dark:text-teal-400 font-semibold flex items-center gap-1.5">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -494,100 +461,158 @@ export default function BackgroundRemover() {
                 </div>
               )}
             </div>
-          </div>
 
-          {/* RIGHT: AI Settings, Backdrop Replacer & Export */}
-          <div className="lg:col-span-5 space-y-4">
-            {/* Step 1: AI Engine Control */}
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
               <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-teal-500" />
-                <span>1. {isVi ? "Tách nền bằng AI" : "AI Segmentation"}</span>
+                <span>{isVi ? "Chọn chế độ tách nền AI" : "Select AI Segmentation Mode"}</span>
               </span>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setModelQuality("isnet_quint8")}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  disabled={isProcessing}
+                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                     modelQuality === "isnet_quint8"
-                      ? "bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-700 dark:text-teal-300"
-                      : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
+                      ? "bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-700 dark:text-teal-300 ring-2 ring-teal-500/20"
+                      : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300"
                   }`}
                 >
                   <div className="text-xs font-bold">{isVi ? "Nhanh & Nhẹ" : "Fast & Light"}</div>
-                  <div className="text-[10px] opacity-75 mt-0.5">ISNet Quint8</div>
+                  <div className="text-[11px] opacity-75 mt-1">
+                    {isVi ? "Tải mô hình nhanh, phù hợp ảnh đơn giản" : "Faster model, good for simple scenes"}
+                  </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setModelQuality("isnet_fp16")}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  disabled={isProcessing}
+                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                     modelQuality === "isnet_fp16"
-                      ? "bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-700 dark:text-teal-300"
-                      : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
+                      ? "bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-700 dark:text-teal-300 ring-2 ring-teal-500/20"
+                      : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300"
                   }`}
                 >
-                  <div className="text-xs font-bold">{isVi ? "Sắc nét (Khuyên dùng)" : "High Precision"}</div>
-                  <div className="text-[10px] opacity-75 mt-0.5">ISNet FP16</div>
+                  <div className="text-xs font-bold">{isVi ? "Sắc nét (Khuyên dùng)" : "High Precision (Recommended)"}</div>
+                  <div className="text-[11px] opacity-75 mt-1">
+                    {isVi ? "Tách tóc & viền chi tiết mượt hơn" : "Cleaner edges for hair & fine details"}
+                  </div>
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => void handleRemoveBg()}
-                disabled={!sourceFile || isProcessing}
-                className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-md shadow-teal-600/20"
+                disabled={isProcessing}
+                className="w-full py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-md shadow-teal-600/20"
               >
                 {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                <span>
-                  {isProcessing
-                    ? isVi
-                      ? "Đang tách nền AI..."
-                      : "Removing background..."
-                    : cutoutUrl
-                    ? isVi
-                      ? "Chạy lại tách nền"
-                      : "Re-run Background Removal"
-                    : isVi
-                    ? "Xóa Nền Ngay"
-                    : "Remove Background"}
-                </span>
+                <span>{isProcessing ? (isVi ? "Đang tách nền AI..." : "Removing background...") : isVi ? "Xóa Nền Ngay" : "Remove Background"}</span>
               </button>
             </div>
+          </div>
+        )}
 
-            {/* Step 2: Backdrop Replacement (remove.bg style) */}
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
-              <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <Palette className="h-3.5 w-3.5 text-teal-500" />
-                <span>2. {isVi ? "Thay nền mới (Tùy chọn)" : "Replace Background (Optional)"}</span>
-              </span>
-
-              <div className="grid grid-cols-4 gap-1.5">
-                {(
-                  [
-                    ["transparent", "Trong suốt", "Transparent"],
-                    ["solid", "Màu đơn", "Solid"],
-                    ["gradient", "Gradient", "Gradient"],
-                    ["image", "Ảnh nền", "Photo"],
-                  ] as Array<[BackdropMode, string, string]>
-                ).map(([m, vi, en]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setBackdropMode(m)}
-                    className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
-                      backdropMode === m
-                        ? "bg-teal-600 text-white border-teal-600"
-                        : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
-                    }`}
-                  >
-                    {isVi ? vi : en}
-                  </button>
-                ))}
+        {/* ═══ STAGE 3: ĐÃ XỬ LÝ XONG — CHỈ HIỂN THỊ TRƯỚC/SAU, TÙY CHỌN NỀN & TẢI XUỐNG ═══ */}
+        {stage === "done" && originalUrl && cutoutUrl && (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Interactive Before / After Compare */}
+            <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <ImageIcon className="h-3.5 w-3.5 text-teal-500" />
+                  <span>{isVi ? "Kéo thanh trượt để so sánh Trước / Sau" : "Drag slider to compare Before / After"}</span>
+                </span>
+                <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                  {isVi ? "Hoàn tất" : "Done"}
+                </span>
               </div>
 
-              {backdropMode === "solid" && (
-                <div className="space-y-2.5">
+              <div
+                ref={compareBoxRef}
+                onPointerDown={(e) => {
+                  setIsDraggingSplit(true);
+                  (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+                  updateSplitFromClientX(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (isDraggingSplit) updateSplitFromClientX(e.clientX);
+                }}
+                onPointerUp={() => setIsDraggingSplit(false)}
+                onPointerCancel={() => setIsDraggingSplit(false)}
+                className="relative w-full rounded-xl overflow-hidden select-none touch-none cursor-ew-resize border border-slate-200 dark:border-slate-800 flex items-center justify-center bg-slate-100 dark:bg-slate-900"
+              >
+                <div className="relative w-full flex items-center justify-center" style={backdropStyle}>
+                  <img
+                    src={cutoutUrl}
+                    alt="Background Removed"
+                    className="max-h-[520px] w-full object-contain block pointer-events-none"
+                  />
+                </div>
+
+                <div
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                  style={{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }}
+                >
+                  <img
+                    src={originalUrl}
+                    alt="Original"
+                    className="max-h-[520px] w-full object-contain block"
+                  />
+                </div>
+
+                <div
+                  className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.6)] pointer-events-none"
+                  style={{ left: `${splitPos}%` }}
+                >
+                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-9 w-9 rounded-full bg-white text-slate-800 shadow-lg border border-slate-200 flex items-center justify-center text-xs font-black">
+                    ⇄
+                  </div>
+                </div>
+
+                <span className="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] font-bold uppercase pointer-events-none">
+                  {isVi ? "Ảnh gốc" : "Before"}
+                </span>
+                <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-teal-600/90 text-white text-[10px] font-bold uppercase pointer-events-none">
+                  {isVi ? "Đã xóa nền" : "After"}
+                </span>
+              </div>
+            </div>
+
+            {/* Backdrop Replacer + Export */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+                <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Palette className="h-3.5 w-3.5 text-teal-500" />
+                  <span>{isVi ? "Tùy chọn nền ảnh" : "Background Backdrop"}</span>
+                </span>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      ["transparent", "Trong suốt", "Transparent"],
+                      ["solid", "Màu đơn", "Solid"],
+                      ["gradient", "Gradient", "Gradient"],
+                      ["image", "Ảnh nền", "Photo"],
+                    ] as Array<[BackdropMode, string, string]>
+                  ).map(([m, vi, en]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setBackdropMode(m)}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                        backdropMode === m
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
+                      }`}
+                    >
+                      {isVi ? vi : en}
+                    </button>
+                  ))}
+                </div>
+
+                {backdropMode === "solid" && (
                   <div className="flex flex-wrap items-center gap-2">
                     {SOLID_COLORS.map((hex) => (
                       <button
@@ -609,94 +634,90 @@ export default function BackgroundRemover() {
                       title={isVi ? "Chọn màu tùy ý" : "Pick custom color"}
                     />
                   </div>
-                </div>
-              )}
+                )}
 
-              {backdropMode === "gradient" && (
-                <div className="grid grid-cols-3 gap-2">
-                  {GRADIENT_PRESETS.map((g) => (
+                {backdropMode === "gradient" && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {GRADIENT_PRESETS.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setGradientId(g.id)}
+                        className={`h-10 rounded-xl border-2 text-[11px] font-bold text-white shadow-xs cursor-pointer transition-transform ${
+                          gradientId === g.id ? "border-teal-500 scale-[1.03]" : "border-transparent"
+                        }`}
+                        style={{ background: `linear-gradient(135deg, ${g.stops[0]}, ${g.stops[1]})` }}
+                      >
+                        <span className="drop-shadow-xs">{g.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {backdropMode === "image" && (
+                  <div>
+                    <input
+                      ref={bgPhotoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          setBgPhotoUrl((prev) => {
+                            if (prev) URL.revokeObjectURL(prev);
+                            return URL.createObjectURL(f);
+                          });
+                        }
+                        e.target.value = "";
+                      }}
+                      className="hidden"
+                    />
                     <button
-                      key={g.id}
                       type="button"
-                      onClick={() => setGradientId(g.id)}
-                      className={`h-10 rounded-xl border-2 text-[11px] font-bold text-white shadow-xs cursor-pointer transition-transform ${
-                        gradientId === g.id ? "border-teal-500 scale-[1.03]" : "border-transparent"
-                      }`}
-                      style={{ background: `linear-gradient(135deg, ${g.stops[0]}, ${g.stops[1]})` }}
+                      onClick={() => bgPhotoInputRef.current?.click()}
+                      className="w-full py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-500 text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <span className="drop-shadow-xs">{g.label}</span>
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{bgPhotoUrl ? (isVi ? "Đổi ảnh nền khác" : "Change Backdrop Photo") : isVi ? "Tải ảnh nền muốn ghép" : "Upload Backdrop Photo"}</span>
                     </button>
-                  ))}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
 
-              {backdropMode === "image" && (
-                <div>
-                  <input
-                    ref={bgPhotoInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        setBgPhotoUrl((prev) => {
-                          if (prev) URL.revokeObjectURL(prev);
-                          return URL.createObjectURL(f);
-                        });
-                      }
-                      e.target.value = "";
-                    }}
-                    className="hidden"
-                  />
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+                <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400">
+                  {isVi ? "Tải xuống & Sao chép" : "Download & Copy"}
+                </span>
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => bgPhotoInputRef.current?.click()}
-                    className="w-full py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-500 text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer"
+                    onClick={() => void handleDownload("png")}
+                    className="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{bgPhotoUrl ? (isVi ? "Đổi ảnh nền khác" : "Change Backdrop Photo") : isVi ? "Tải ảnh nền muốn ghép" : "Upload Backdrop Photo"}</span>
+                    <Download className="h-3.5 w-3.5" />
+                    <span>PNG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownload("webp")}
+                    className="py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>WebP</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyImage()}
+                    className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedImg ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copiedImg ? (isVi ? "Đã chép" : "Copied") : isVi ? "Chép" : "Copy"}</span>
                   </button>
                 </div>
-              )}
-            </div>
-
-            {/* Step 3: Export */}
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
-              <span className="text-xs font-mono font-bold uppercase text-slate-500 dark:text-slate-400">
-                3. {isVi ? "Xuất ảnh kết quả" : "Export Result"}
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleDownload("png")}
-                  disabled={!cutoutUrl}
-                  className="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>PNG</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDownload("webp")}
-                  disabled={!cutoutUrl}
-                  className="py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>WebP</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyImage()}
-                  disabled={!cutoutUrl}
-                  className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {copiedImg ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copiedImg ? (isVi ? "Đã chép" : "Copied") : isVi ? "Chép" : "Copy"}</span>
-                </button>
               </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

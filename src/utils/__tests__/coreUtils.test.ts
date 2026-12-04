@@ -11,6 +11,7 @@ import { diffLines, diffCharacters } from "../diff";
 import { parseRoute } from "../navigation";
 import { buildQrPayload, buildVietQrPayload, crc16Ccitt, parseScannedQr } from "../qrPayload";
 import { decodeRgbaMultiPass } from "../qrDecoder";
+import { filterOcrLines } from "../ocrProcessor";
 import QRCode from "qrcode";
 
 describe("formatters.ts", () => {
@@ -181,5 +182,47 @@ describe("qrDecoder.ts (Dark Neon + Diamond QR)", () => {
 
     const decoded = decodeRgbaMultiPass(rgba, dim, dim);
     expect(decoded).toBe(samplePayload);
+  });
+});
+
+describe("ocrProcessor.ts (Anti-QR & Noise Filtering)", () => {
+  it("strips low-confidence QR/graphic garbage lines while preserving real text", () => {
+    const mockLines = [
+      {
+        text: "Mã chuyển khoản vào Túi Thần Tài",
+        confidence: 91,
+        words: [
+          { text: "Mã", confidence: 92 },
+          { text: "chuyển", confidence: 94 },
+          { text: "khoản", confidence: 90 },
+        ],
+      },
+      {
+        text: 'rb Gh < | Là ns ee a"',
+        confidence: 24,
+        words: [
+          { text: "rb", confidence: 20 },
+          { text: "Gh", confidence: 31 },
+          { text: "<", confidence: 18 },
+          { text: "|", confidence: 40 },
+        ],
+      },
+      {
+        text: "Số tài khoản: ™ 01MMTTT005385136",
+        confidence: 88,
+        words: [
+          { text: "Số", confidence: 92 },
+          { text: "tài", confidence: 90 },
+          { text: "khoản:", confidence: 89 },
+          { text: "™", confidence: 35 },
+          { text: "01MMTTT005385136", confidence: 95 },
+        ],
+      },
+    ];
+
+    const res = filterOcrLines(mockLines, 55);
+    expect(res.keptLines).toBe(2);
+    expect(res.droppedLines).toBe(1);
+    expect(res.text).toBe("Mã chuyển khoản\nSố tài khoản: 01MMTTT005385136");
   });
 });

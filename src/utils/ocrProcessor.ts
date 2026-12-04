@@ -1,0 +1,237 @@
+// Smart OCR pre-processing & post-processing utilities:
+// - Crop support (normalized 0..1 rect)
+// - Auto dark-background detection & inversion (for neon banners / dark-mode screenshots)
+// - Optional contrast/sharpen enhancement
+// - Word & line confidence filtering to strip QR-code / logo / graphic garbage
+
+export interface CropRect {
+  x: number; // 0..1
+  y: number; // 0..1
+  w: number; // 0..1
+  h: number; // 0..1
+}
+
+export interface OcrWordItem {
+  text: string;
+  confidence: number;
+}
+
+export interface OcrLineItem {
+  text: string;
+  confidence: number;
+  words: OcrWordItem[];
+}
+
+export interface PreparedOcrImage {
+  blob: Blob;
+  isDarkBg: boolean;
+  wasInverted: boolean;
+}
+
+/**
+ * Prepares an image for Tesseract OCR:
+ * - Applies optional normalized crop rectangle
+ * - Upscales small screenshots to >= 1400px (and caps huge photos at 2600px)
+ * - Detects dark backgrounds (mean luminance < 115) and optionally inverts to black-on-white
+ * - Applies contrast stretching when requested or on dark banners
+ */
+export async function prepareImageForOcr(
+  file: File,
+  options: {
+    crop?: CropRect | null;
+    enhanceContrast: boolean;
+    autoInvertDark: boolean;
+  }
+): Promise<PreparedOcrImage> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("Cannot decode image"));
+      i.src = url;
+    });
+
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+
+    const sx = options.crop ? Math.round(options.crop.x * natW) : 0;
+    const sy = options.crop ? Math.round(options.crop.y * natH) : 0;
+    const sw = options.crop ? Math.max(8, Math.round(options.crop.w * natW)) : natW;
+    const sh = options.crop ? Math.max(8, Math.round(options.crop.h * natH)) : natH;
+
+    // Upscale small images/crops so Tesseract sees crisp glyphs (~30-60px tall)
+    let scale = 1;
+    const maxEdge = Math.max(sw, sh);
+    if (maxEdge < 1200) scale = Math.min(2.5, 1600 / maxEdge);
+    else if (maxEdge > 2600) scale = 2600 / maxEdge;
+
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return { blob: file, isDarkBg: false, wasInverted: false };
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const pixelCount = w * h;
+
+    // Estimate mean luminance to detect dark-background images (banners, dark-mode UI)
+    let lumSum = 0;
+    const stride = Math.max(1, Math.floor(pixelCount / 15000));
+    let sampled = 0;
+    for (let i = 0; i < pixelCount; i += stride) {
+      const p = i * 4;
+      lumSum += 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+      sampled++;
+    }
+    const meanLum = sampled > 0 ? lumSum / sampled : 200;
+    const isDarkBg = meanLum < 118;
+    const shouldInvert = options.autoInvertDark && isDarkBg;
+
+    if (shouldInvert || options.enhanceContrast) {
+      const contrast = shouldInvert ? 1.45 : 1.32;
+      const intercept = 128 * (1 - contrast);
+      for (let i = 0; i < d.length; i += 4) {
+        // Blend luminance + max channel on dark images so glowing cyan/green/yellow text pops cleanly
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxCh = r > g ? (r > b ? r : b) : g > b ? g : b;
+        let gray = shouldInvert ? lum * 0.45 + maxCh * 0.55 : lum;
+        if (shouldInvert) gray = 255 - gray;
+        const v = Math.max(0, Math.min(255, Math.round(gray * contrast + intercept)));
+        d[i] = v;
+        d[i + 1] = v;
+        d[i + 2] = v;
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
+    return { blob: blob || file, isDarkBg, wasInverted: shouldInvert };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Extracts structured lines & words with per-word confidence from Tesseract v7 Page blocks.
+ */
+export function extractOcrLinesFromBlocks(blocks: any[] | null | undefined): OcrLineItem[] {
+  if (!Array.isArray(blocks)) return [];
+  const lines: OcrLineItem[] = [];
+  for (const block of blocks) {
+    for (const para of block?.paragraphs || []) {
+      for (const line of para?.lines || []) {
+        const words: OcrWordItem[] = (line?.words || [])
+          .map((w: any) => ({
+            text: String(w?.text || "").trim(),
+            confidence: typeof w?.confidence === "number" ? w.confidence : 0,
+          }))
+          .filter((w: OcrWordItem) => w.text.length > 0);
+        if (words.length > 0) {
+          lines.push({
+            text: String(line?.text || "").trim(),
+            confidence: typeof line?.confidence === "number" ? line.confidence : 0,
+            words,
+          });
+        }
+      }
+    }
+  }
+  return lines;
+}
+
+const VALID_ALNUM_RE = /[\p{L}\p{N}]/u;
+const NOISE_PUNCT_RE = /^[|`~^_*=+<>{}[\]\\©®™"'.,:;!?-]+$/;
+
+function isLikelyGarbageWord(word: OcrWordItem, minConfidence: number): boolean {
+  const t = word.text;
+  if (!t) return true;
+  if (word.confidence < minConfidence) return true;
+
+  // Pure punctuation / symbols with low-medium confidence (very common around QR codes & icons)
+  if (NOISE_PUNCT_RE.test(t)) {
+    // Keep common separators like "-" "|" ":" only if confidence is very high
+    if (!/^[-|:/.]$/.test(t) || word.confidence < Math.max(78, minConfidence + 15)) {
+      return true;
+    }
+  }
+
+  // Single stray character without strong confidence (QR dots often decode as lone letters/symbols)
+  if (t.length === 1 && !/^\d$/.test(t) && word.confidence < Math.max(75, minConfidence + 15)) {
+    return true;
+  }
+
+  // Weird mixed symbols inside a short token (e.g. `™`, `|`, `<`, `"` glued to random letters)
+  const alnumCount = (t.match(/[\p{L}\p{N}]/gu) || []).length;
+  if (alnumCount === 0 && t.length > 1) return true;
+  if (t.length >= 2 && alnumCount / t.length < 0.5 && word.confidence < 82) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Filters OCR lines using word-level confidence and anti-QR/logo garbage heuristics.
+ * Can be called instantaneously when the user adjusts the confidence slider (no re-OCR needed).
+ */
+export function filterOcrLines(
+  lines: OcrLineItem[],
+  minConfidence: number
+): { text: string; keptLines: number; droppedLines: number; avgConfidence: number } {
+  if (lines.length === 0) {
+    return { text: "", keptLines: 0, droppedLines: 0, avgConfidence: 0 };
+  }
+
+  const outLines: string[] = [];
+  let droppedLines = 0;
+  let confSum = 0;
+  let confCount = 0;
+
+  for (const line of lines) {
+    const keptWords = line.words.filter((w) => !isLikelyGarbageWord(w, minConfidence));
+
+    if (keptWords.length === 0) {
+      droppedLines++;
+      continue;
+    }
+
+    // If a line had mostly garbage words (>65% dropped) and only 1 short low-conf token left, drop the line
+    const dropRatio = 1 - keptWords.length / line.words.length;
+    const avgWordConf =
+      keptWords.reduce((acc, w) => acc + w.confidence, 0) / keptWords.length;
+
+    const joined = keptWords.map((w) => w.text).join(" ").trim();
+    if (
+      !VALID_ALNUM_RE.test(joined) ||
+      (dropRatio > 0.65 && joined.length <= 3 && avgWordConf < 82)
+    ) {
+      droppedLines++;
+      continue;
+    }
+
+    outLines.push(joined);
+    confSum += avgWordConf;
+    confCount++;
+  }
+
+  return {
+    text: outLines.join("\n"),
+    keptLines: outLines.length,
+    droppedLines,
+    avgConfidence: confCount > 0 ? Math.round(confSum / confCount) : 0,
+  };
+}

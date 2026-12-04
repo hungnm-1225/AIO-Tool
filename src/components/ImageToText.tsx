@@ -65,6 +65,7 @@ export default function ImageToText() {
   const [extractedText, setExtractedText] = useState("");
   const [confidence, setConfidence] = useState<number | null>(null);
   const [usedEngine, setUsedEngine] = useState<"gemini" | "tesseract" | null>(null);
+  const [usedModel, setUsedModel] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -85,6 +86,7 @@ export default function ImageToText() {
       setIsRecognizing(true);
       setProgress(15);
       setUsedEngine(null);
+      setUsedModel(null);
       setStatusText(isVi ? "Đang nhận diện bằng Gemini Vision AI..." : "Recognizing with Gemini Vision AI...");
 
       // 1. Primary Engine: Gemini Vision via /api/ocr (fast, ~99% accuracy, 0 KB client model)
@@ -100,12 +102,13 @@ export default function ImageToText() {
         });
 
         if (resp.ok) {
-          const data: { text?: string; engine?: string } = await resp.json();
+          const data: { text?: string; model?: string; engine?: string } = await resp.json();
           if (runIdRef.current !== currentRun) return;
           const aiText = (data.text || "").trim();
           setExtractedText(aiText);
           setConfidence(null);
           setUsedEngine("gemini");
+          setUsedModel(data.model || null);
           setProgress(100);
           setIsRecognizing(false);
           if (aiText) {
@@ -609,7 +612,7 @@ export default function ImageToText() {
                 </span>
                 {usedEngine === "gemini" && (
                   <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono font-bold">
-                    Gemini Vision AI
+                    {usedModel ? `AI · ${usedModel}` : "Gemini Vision AI"}
                   </span>
                 )}
                 {usedEngine === "tesseract" && confidence !== null && (

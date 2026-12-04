@@ -1,10 +1,238 @@
 import type { Request, Response } from "express";
 
-const DEFAULT_MODELS = [
-  process.env.GEMINI_OCR_MODEL || "gemini-2.5-flash",
-  "gemini-2.0-flash",
+interface ModelTierSpec {
+  id: string;
+  /** Case-insensitive match against Google's model name or displayName */
+  matchPatterns: RegExp[];
+  /** Static fallback ID if /v1beta/models discovery is unavailable */
+  fallbackApiId: string;
+  rpm: number;
+  rpd: number;
+}
+
+/**
+ * Prioritized Gemini model queue (best quality -> highest quota fallback).
+ * Strictly excludes all 0/0 quota models (Gemini 4 Neon/Carbon/Argon, 3.1 Pro, 2.0 Flash, 2.0 Flash Lite).
+ */
+export const MODEL_TIERS: ModelTierSpec[] = [
+  {
+    id: "gemini-4-hydrogen",
+    matchPatterns: [/gemini[-.\s]*4[-.\s]*hydrogen/i],
+    fallbackApiId: "gemini-4-hydrogen",
+    rpm: 5,
+    rpd: 20,
+  },
+  {
+    id: "gemini-3.8-flash",
+    matchPatterns: [/gemini[-.\s]*3\.8[-.\s]*flash(?!.*lite)/i],
+    fallbackApiId: "gemini-3.8-flash",
+    rpm: 5,
+    rpd: 20,
+  },
+  {
+    id: "gemini-3.6-flash",
+    matchPatterns: [/gemini[-.\s]*3\.6[-.\s]*flash(?!.*lite)/i],
+    fallbackApiId: "gemini-3.6-flash",
+    rpm: 5,
+    rpd: 20,
+  },
+  {
+    id: "gemini-3-flash",
+    matchPatterns: [/gemini[-.\s]*3(?:\.0)?[-.\s]*flash(?!.*lite)/i],
+    fallbackApiId: "gemini-3-flash-preview",
+    rpm: 5,
+    rpd: 20,
+  },
+  {
+    id: "gemini-3.5-flash-lite",
+    matchPatterns: [/gemini[-.\s]*3\.5[-.\s]*flash[-.\s]*lite/i],
+    fallbackApiId: "gemini-3.5-flash-lite",
+    rpm: 15,
+    rpd: 500,
+  },
+  {
+    id: "gemini-3.1-flash-lite",
+    matchPatterns: [/gemini[-.\s]*3\.1[-.\s]*flash[-.\s]*lite/i],
+    fallbackApiId: "gemini-3.1-flash-lite",
+    rpm: 15,
+    rpd: 500,
+  },
+  {
+    id: "gemini-2.5-flash-lite",
+    matchPatterns: [/gemini[-.\s]*2\.5[-.\s]*flash[-.\s]*lite/i],
+    fallbackApiId: "gemini-2.5-flash-lite",
+    rpm: 10,
+    rpd: 20,
+  },
 ];
 
+// ─── In-memory Proactive Rate Limiter & Circuit Breaker ──────────────────────
+interface ModelUsageState {
+  minuteHits: number[]; // timestamps within last 60s
+  dayKey: string; // YYYY-MM-DD (UTC)
+  dayHits: number;
+  cooldownUntil: number; // ms epoch
+}
+
+const modelUsage = new Map<string, ModelUsageState>();
+const clientIpHits = new Map<string, number[]>();
+
+const MAX_CLIENT_RPM = 10; // Protect API key from accidental spam / loops per client IP
+
+function utcDayKey(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function getModelState(key: string, now: number): ModelUsageState {
+  const today = utcDayKey(now);
+  let st = modelUsage.get(key);
+  if (!st) {
+    st = { minuteHits: [], dayKey: today, dayHits: 0, cooldownUntil: 0 };
+    modelUsage.set(key, st);
+  }
+  if (st.dayKey !== today) {
+    st.dayKey = today;
+    st.dayHits = 0;
+  }
+  st.minuteHits = st.minuteHits.filter((ts) => now - ts < 60_000);
+  return st;
+}
+
+/**
+ * Checks whether a model tier has safe remaining RPM/RPD budget (keeps 1-req buffer below Google's hard cap).
+ */
+export function canUseModelTier(tier: ModelTierSpec, now = Date.now()): boolean {
+  const st = getModelState(tier.id, now);
+  if (now < st.cooldownUntil) return false;
+  const safeRpm = Math.max(1, tier.rpm - 1);
+  const safeRpd = Math.max(1, tier.rpd - 1);
+  if (st.minuteHits.length >= safeRpm) return false;
+  if (st.dayHits >= safeRpd) return false;
+  return true;
+}
+
+function recordModelHit(tierId: string, now = Date.now()): void {
+  const st = getModelState(tierId, now);
+  st.minuteHits.push(now);
+  st.dayHits += 1;
+}
+
+function markModelRateLimited(tierId: string, errMessage: string, now = Date.now()): void {
+  const st = getModelState(tierId, now);
+  const isDailyExhausted = /daily|day|rpd|quota.*exceeded/i.test(errMessage);
+  st.cooldownUntil = now + (isDailyExhausted ? 30 * 60_000 : 65_000);
+}
+
+function checkClientThrottle(req: Request, now = Date.now()): boolean {
+  const rawIp =
+    (typeof req.headers["x-forwarded-for"] === "string"
+      ? req.headers["x-forwarded-for"].split(",")[0]
+      : "") ||
+    req.socket?.remoteAddress ||
+    "default";
+  const ip = rawIp.trim();
+  const hits = (clientIpHits.get(ip) || []).filter((ts) => now - ts < 60_000);
+  if (hits.length >= MAX_CLIENT_RPM) {
+    clientIpHits.set(ip, hits);
+    return false;
+  }
+  hits.push(now);
+  clientIpHits.set(ip, hits);
+  return true;
+}
+
+// ─── Dynamic Model ID Discovery (cached 30 min) ──────────────────────────────
+interface DiscoveredQueueCache {
+  expiresAt: number;
+  resolved: Array<{ tier: ModelTierSpec; apiModelId: string }>;
+}
+
+let discoveredCache: DiscoveredQueueCache | null = null;
+
+async function resolveModelQueue(
+  apiKey: string
+): Promise<Array<{ tier: ModelTierSpec; apiModelId: string }>> {
+  const envOverride = (process.env.GEMINI_OCR_MODELS || "").trim();
+  if (envOverride) {
+    return envOverride
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((apiModelId) => ({
+        tier: {
+          id: apiModelId,
+          matchPatterns: [],
+          fallbackApiId: apiModelId,
+          rpm: 5,
+          rpd: 20,
+        },
+        apiModelId,
+      }));
+  }
+
+  const now = Date.now();
+  if (discoveredCache && now < discoveredCache.expiresAt) {
+    return discoveredCache.resolved;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(
+        apiKey
+      )}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timeout);
+
+    if (resp.ok) {
+      const json: any = await resp.json();
+      const rawModels: Array<{
+        name?: string;
+        displayName?: string;
+        supportedGenerationMethods?: string[];
+      }> = Array.isArray(json?.models) ? json.models : [];
+
+      const generativeModels = rawModels.filter(
+        (m) =>
+          typeof m.name === "string" &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent")
+      );
+
+      const resolved: Array<{ tier: ModelTierSpec; apiModelId: string }> = [];
+      for (const tier of MODEL_TIERS) {
+        const matches = generativeModels
+          .map((m) => ({
+            id: m.name!.replace(/^models\//, ""),
+            display: m.displayName || "",
+          }))
+          .filter(
+            (m) =>
+              !/embedding|tts|image-generation|veo|robotics|computer-use/i.test(m.id) &&
+              tier.matchPatterns.some((re) => re.test(m.id) || re.test(m.display))
+          )
+          .sort((a, b) => a.id.length - b.id.length);
+
+        if (matches.length > 0) {
+          resolved.push({ tier, apiModelId: matches[0].id });
+        } else {
+          resolved.push({ tier, apiModelId: tier.fallbackApiId });
+        }
+      }
+
+      discoveredCache = { expiresAt: now + 30 * 60_000, resolved };
+      return resolved;
+    }
+  } catch {
+    // Fall back to static tier IDs if model discovery fails
+  }
+
+  return MODEL_TIERS.map((tier) => ({ tier, apiModelId: tier.fallbackApiId }));
+}
+
+// ─── OCR Prompt & Gemini API Call ────────────────────────────────────────────
 const OCR_SYSTEM_PROMPT = `You are a high-precision OCR (Optical Character Recognition) engine.
 Extract ALL visible text from the image accurately, preserving natural line breaks and reading order.
 
@@ -37,7 +265,7 @@ async function callGeminiVision(
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
+  const timeout = setTimeout(() => controller.abort(), 22000);
 
   try {
     const response = await fetch(endpoint, {
@@ -67,7 +295,9 @@ async function callGeminiVision(
 
     if (!response.ok) {
       const errBody = await response.text().catch(() => "");
-      throw new Error(`Gemini HTTP ${response.status}: ${errBody.slice(0, 200)}`);
+      const err: any = new Error(`Gemini HTTP ${response.status}: ${errBody.slice(0, 220)}`);
+      err.status = response.status;
+      throw err;
     }
 
     const json: any = await response.json();
@@ -77,7 +307,6 @@ async function callGeminiVision(
       .join("")
       .trim();
 
-    // Strip accidental markdown fences if model wraps output
     return rawText.replace(/^```(?:\w+)?\n([\s\S]*?)\n```$/m, "$1").trim();
   } finally {
     clearTimeout(timeout);
@@ -101,6 +330,15 @@ export default async function ocrHandler(req: Request, res: Response) {
     return;
   }
 
+  // Client-level throttle to prevent accidental spam from exhausting API key
+  if (!checkClientThrottle(req)) {
+    res.status(429).json({
+      error: "Too many OCR requests in a short time. Falling back to local OCR.",
+      fallback: true,
+    });
+    return;
+  }
+
   const { imageBase64, mimeType, language } = (req.body || {}) as {
     imageBase64?: string;
     mimeType?: string;
@@ -116,19 +354,29 @@ export default async function ocrHandler(req: Request, res: Response) {
   const safeMime =
     typeof mimeType === "string" && mimeType.startsWith("image/") ? mimeType : "image/jpeg";
 
-  // Deduplicate model fallback list
-  const models = Array.from(new Set(DEFAULT_MODELS.filter(Boolean)));
-  let lastError = "Gemini OCR failed";
+  const queue = await resolveModelQueue(apiKey);
+  let lastError = "All Gemini models rate-limited or unavailable";
 
-  for (const model of models) {
+  for (const { tier, apiModelId } of queue) {
+    if (!canUseModelTier(tier)) {
+      continue;
+    }
+
     try {
-      const text = await callGeminiVision(apiKey, model, cleanBase64, safeMime, language);
-      res.status(200).json({ text, model, engine: "gemini" });
+      recordModelHit(tier.id);
+      const text = await callGeminiVision(apiKey, apiModelId, cleanBase64, safeMime, language);
+      res.status(200).json({ text, model: apiModelId, engine: "gemini" });
       return;
     } catch (err: any) {
-      lastError = err?.message || String(err);
+      const msg = err?.message || String(err);
+      lastError = msg;
+      if (err?.status === 429 || /RESOURCE_EXHAUSTED|rate limit|quota/i.test(msg)) {
+        markModelRateLimited(tier.id, msg);
+      } else if (err?.status === 404) {
+        markModelRateLimited(tier.id, "daily quota 404");
+      }
     }
   }
 
-  res.status(502).json({ error: lastError, fallback: true });
+  res.status(429).json({ error: lastError, fallback: true });
 }

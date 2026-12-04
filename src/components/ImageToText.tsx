@@ -11,6 +11,7 @@ import {
   CropRect,
   extractOcrLinesFromBlocks,
   filterOcrLines,
+  normalizeOcrCodeConfusions,
   prepareImageForOcr,
 } from "../utils/ocrProcessor";
 import {
@@ -115,6 +116,7 @@ export default function ImageToText() {
         await worker.setParameters({
           tessedit_pageseg_mode: prepared.isDarkBg ? Tesseract.PSM.SPARSE_TEXT : Tesseract.PSM.AUTO,
           preserve_interword_spaces: "1",
+          user_defined_dpi: "300",
         });
 
         const result = await worker.recognize(prepared.blob, {}, { blocks: true });
@@ -132,6 +134,8 @@ export default function ImageToText() {
             finalConf = filtered.avgConfidence > 0 ? filtered.avgConfidence : finalConf;
           }
         }
+
+        finalText = normalizeOcrCodeConfusions(finalText, prepared.detectedQrText);
 
         setExtractedText(finalText);
         setConfidence(finalConf);

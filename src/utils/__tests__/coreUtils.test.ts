@@ -11,7 +11,7 @@ import { diffLines, diffCharacters } from "../diff";
 import { parseRoute } from "../navigation";
 import { buildQrPayload, buildVietQrPayload, crc16Ccitt, parseScannedQr } from "../qrPayload";
 import { decodeRgbaMultiPass } from "../qrDecoder";
-import { filterOcrLines } from "../ocrProcessor";
+import { filterOcrLines, normalizeOcrCodeConfusions } from "../ocrProcessor";
 import QRCode from "qrcode";
 
 describe("formatters.ts", () => {
@@ -224,5 +224,17 @@ describe("ocrProcessor.ts (Anti-QR & Noise Filtering)", () => {
     expect(res.keptLines).toBe(2);
     expect(res.droppedLines).toBe(1);
     expect(res.text).toBe("Mã chuyển khoản\nSố tài khoản: 01MMTTT005385136");
+  });
+
+  it("fixes 1/I and 0/O confusions in alphanumeric codes and reconciles against VietQR", () => {
+    expect(normalizeOcrCodeConfusions("Số tài khoản: 0IMMTTT005385136")).toBe(
+      "Số tài khoản: 01MMTTT005385136"
+    );
+    expect(normalizeOcrCodeConfusions("Mã: 98I2O45")).toBe("Mã: 9812045");
+
+    const qr = buildVietQrPayload("970432", "01MMTTT0053851366");
+    expect(normalizeOcrCodeConfusions("Số tài khoản: 0IMMTTT005385136\n6", qr)).toBe(
+      "Số tài khoản: 01MMTTT0053851366"
+    );
   });
 });
